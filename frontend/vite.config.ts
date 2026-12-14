@@ -29,7 +29,7 @@ export default defineConfig({
       workbox: {
         // Cache the app shell only. API calls are never cached or queued offline:
         // an offline attendance ping could not be verified (nonce, network), so it is refused instead.
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/swagger-ui/, /^\/v3\/api-docs/],
         runtimeCaching: [],
       },
     }),
