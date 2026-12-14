@@ -48,6 +48,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -139,6 +140,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final PolicyProperties policy;
     private final TransactionTemplate transactions;
+    private final JdbcTemplate jdbc;
     private final Clock clock;
     private final Random random = new Random(42);
 
@@ -146,7 +148,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                           AttendanceSessionRepository sessions, AttendanceEventRepository events,
                           DailyAttendanceRepository daily, IntegrityAlertRepository alerts, DeviceRepository devices,
                           PasswordEncoder passwordEncoder, PolicyProperties policy, TransactionTemplate transactions,
-                          Clock clock) {
+                          JdbcTemplate jdbc, Clock clock) {
         this.users = users;
         this.teams = teams;
         this.officeService = officeService;
@@ -158,6 +160,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.passwordEncoder = passwordEncoder;
         this.policy = policy;
         this.transactions = transactions;
+        this.jdbc = jdbc;
         this.clock = clock;
     }
 
@@ -198,6 +201,7 @@ public class DemoDataSeeder implements ApplicationRunner {
             }
         }
         daily.saveAll(dailyRows);
+        scaleOfficeCapacity();
     }
 
     private Behaviour behaviour(Trait trait, double teamWfo) {
@@ -314,6 +318,17 @@ public class DemoDataSeeder implements ApplicationRunner {
         alerts.save(alert);
         out.add(session);
         return true;
+    }
+
+    /**
+     * The reference offices are sized for a real site (hundreds of desks) but the demo organisation has
+     * 37 people, which would make utilisation read as ~3%. Scale desks to the demo headcount (with the
+     * usual hybrid desk-sharing ratio) so the leadership view is meaningful. Demo database only.
+     */
+    private void scaleOfficeCapacity() {
+        Map<String, Integer> desks = Map.of("Bengaluru", 18, "Gurugram", 8, "Mumbai", 8);
+        officeService.allOffices().forEach(office -> jdbc.update("update office set capacity = ? where id = ?",
+                desks.get(office.getName().split(" ")[0]), office.getId()));
     }
 
     private void seedDevices(User member, Trait trait, Instant now) {
