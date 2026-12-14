@@ -102,7 +102,7 @@ Every PRD requirement maps to a part of the design. Reviewers can use this table
 | PRD requirement | Design answer | Where |
 |---|---|---|
 | Detect and record location to determine WFH/WFO | Signed location pings; the server evaluates geofence, network and device | §9, §10 · `attendance`, `integrity`, `office` |
-| Automatic check-in/check-out on geofence boundaries | Presence pings open and close office sessions, with hysteresis | §9.2 · `attendance/domain` |
+| Automatic check-in/check-out on geofence boundaries | Presence pings open and close office sessions, with hysteresis; the client pings automatically while open | §9.2 · `AttendanceService`, `office/domain/GeoFence`, `location/useLocationTracker` |
 | Team-level attendance summaries | Manager dashboard: today's board, 30-day trend, member table | §14 · `analytics` |
 | Individual records and patterns | Employee page: calendar, history, WFO % against policy, late days | §14 · `analytics` |
 | Outlier detection (late arrivals, absences…) | Rule engine plus team-relative z-score, with readable reasons | §11 · `outlier` |
@@ -262,30 +262,35 @@ Code is grouped by **business capability**, not by technical layer. A contributo
 backend/src/main/java/com/hybridtrack/
 ├── HybridTrackApplication.java
 ├── common/
-│   ├── config/        SecurityConfig, OpenApiConfig, ClockConfig, CacheConfig
-│   ├── security/      JwtService, CurrentUser, ClientIpResolver, RateLimitFilter
-│   ├── error/         GlobalExceptionHandler, NotFound/Forbidden/Conflict exceptions
+│   ├── config/        SecurityConfig, OpenApiConfig, ClockConfig, WebConfig, PolicyProperties,
+│   │                  DemoProperties, DemoSafetyGuard
+│   ├── security/      CurrentUser (+ argument resolver), ClientIpResolver, RateLimiter (Bucket4j),
+│   │                  SecurityProperties, RateLimitProperties, ProblemDetailsSecurityHandler
+│   ├── web/           RequestIdFilter (correlation id in logs and responses)
+│   ├── error/         ApiException, GlobalExceptionHandler (RFC 7807 problem+json with a `code`)
+│   ├── persistence/   BaseEntity (UUID assigned in code)
 │   └── audit/         AuditLog entity, AuditService
-├── auth/              AuthController, AuthService, RefreshToken (+ repository), dto/
-├── org/               User, Team, Role, repositories, AccessPolicy (who may see whom)
-├── office/            Office, OfficeNetwork, OfficeService
-│   └── domain/        GeoFence (haversine + hysteresis), IpRangeMatcher (CIDR)
+├── auth/              AuthController, AuthService, TokenService, RefreshToken (+ repository)
+├── org/               User, Team, Role, repositories, OrgService, AccessPolicy (who may see whom), MeController
+├── office/            Office, OfficeNetwork, OfficeService, OfficeController, GeofenceProperties
+│   └── domain/        GeoFence (haversine + hysteresis), GeoPoint, Zone, IpRangeMatcher (CIDR), NetworkType
 ├── device/            Device, DeviceStatus, DeviceController, DeviceService
 │   └── domain/        SignatureVerifier (ECDSA P-256)
-├── attendance/        AttendanceController, AttendanceService, AttendanceSession,
-│   │                  AttendanceEvent, DailyAttendance, PingNonce, EndOfDayJob
-│   └── domain/        SessionRules, DailyStatusCalculator
-├── integrity/         IntegrityAlert, IntegrityController, IntegrityService
-│   └── domain/        TrustEvaluator, RiskSignal, TrustLevel
-├── analytics/         AnalyticsController, AnalyticsService, dto/ (read-only queries)
+├── attendance/        AttendanceController, AttendanceService (write path), AttendanceQueryService,
+│   │                  AttendanceSession, AttendanceEvent, DailyAttendance (+ DailyAttendanceService),
+│   │                  PingNonce, EndOfDayJob, AttendanceStatsRepository/Service, PingMetrics
+│   └── domain/        DailyStatusCalculator, WorkMode, ReviewStatus, DailyStatus, EventType, PingAction
+├── integrity/         IntegrityAlert, IntegrityController, IntegrityService, IntegrityProperties
+│   └── domain/        TrustEvaluator, PlausibilityChecks, ReasonFormatter, RiskSignal, TrustLevel
+├── analytics/         AnalyticsController, AnalyticsService, AnalyticsDtos (read-only queries)
 ├── outlier/           OutlierController, OutlierService, OutlierProperties
-│   └── domain/        OutlierDetector, rules/ (one class per rule)
-└── demo/              DemoDataSeeder, demo IP override (active ONLY in `demo` profile)
+│   └── domain/        OutlierDetector, MemberStats, TeamStats, rules/ (one class per rule)
+└── demo/              DemoDataSeeder, DemoService, DemoController (active ONLY in the `demo` profile)
 
 backend/src/main/resources/
 ├── application.yml            defaults (thresholds, policy, security)
 ├── application-demo.yml       demo profile: seeding + simulator support
-└── db/migration/V1__init.sql  schema (later changes: V2__..., V3__...)
+└── db/migration/              V1 schema, V2 reference offices, V3/V4 deferred cross-aggregate FKs
 ```
 
 ### 7.3 Layering rules (the conventions every contributor follows)
@@ -308,17 +313,20 @@ flowchart TB
 
 ```
 frontend/src/
-├── api/              fetch client (adds JWT, refreshes on 401), one module per feature
-├── auth/             AuthProvider, RequireRole route guard, login page
-├── device/           deviceKey.ts: WebCrypto key generation, IndexedDB storage, signing
-├── location/         useLocationTracker: watchPosition + heartbeat scheduling
+├── api/              client.ts (in-memory JWT, single-flight refresh, problem+json errors),
+│                     endpoints.ts (one function per endpoint), types.ts (DTOs)
+├── auth/             AuthProvider, RequireRole route guard (UX only), LoginPage
+├── device/           deviceKey.ts: WebCrypto key generation, IndexedDB storage, registration, signing
+├── location/         pingService.ts (challenge -> sign -> ping), useLocationTracker (automatic pings)
 ├── features/
-│   ├── employee/     Today card, history calendar, WFO-vs-policy gauge
-│   ├── manager/      team board, member table, outliers, integrity queue, device approvals
-│   ├── leadership/   KPIs, trend, team comparison, office utilisation
-│   └── simulator/    demo-only location/network scenario panel
-├── components/       shared UI: Card, StatTile, Badge, DataTable, EmptyState
-└── main.tsx          routes: /login, /me, /team, /leadership
+│   ├── employee/     EmployeePage, TodayCard, DeviceNotice
+│   ├── manager/      ManagerPage, ReviewQueue, DeviceApprovals, OutlierList, TeamTrendChart,
+│   │                 TodayBoard, MembersTable, MemberDrawer
+│   ├── leadership/   LeadershipPage, OrgTrendChart, TeamComparison, OfficeUtilisation
+│   └── simulator/    SimulatorContext + SimulatorPanel (demo-only location/network scenarios)
+├── components/       ui.tsx (Card, StatTile, badges, Button, ...), Layout, AttendanceHistory (calendar + stats)
+├── lib/              status.ts (one source of truth for status labels/colours), format.ts
+└── App.tsx           routes: /login, /me, /team, /organisation
 ```
 
 **UX principle:** each screen answers its main question in the first viewport through KPI tiles ("Today: In office ✓ · Verified HIGH"). Detail comes on drill-down.
@@ -330,7 +338,7 @@ frontend/src/
 ```mermaid
 erDiagram
     OFFICE ||--o{ OFFICE_NETWORK : "has egress ranges"
-    OFFICE ||--o{ TEAM : "home office of"
+    OFFICE ||--o{ APP_USER : "home office of"
     TEAM ||--o{ APP_USER : "has members"
     APP_USER ||--o{ TEAM : "manages"
     APP_USER ||--o{ DEVICE : "registers"
@@ -360,7 +368,6 @@ erDiagram
     TEAM {
         uuid id PK
         string name
-        uuid office_id FK
         uuid manager_id FK
     }
     APP_USER {
@@ -370,6 +377,7 @@ erDiagram
         string full_name
         string role "EMPLOYEE | MANAGER | LEADERSHIP"
         uuid team_id FK
+        uuid home_office_id FK "drives timezone, work start, lateness"
         int failed_logins
         timestamp locked_until
     }
@@ -378,7 +386,8 @@ erDiagram
         uuid user_id FK
         string public_key "SPKI, base64"
         string installation_id
-        string status "ACTIVE | PENDING_APPROVAL | REVOKED"
+        string status "ACTIVE | PENDING_APPROVAL | REJECTED | REVOKED"
+        boolean shared_installation
     }
     ATTENDANCE_SESSION {
         uuid id PK
@@ -390,15 +399,17 @@ erDiagram
         timestamp last_verified_at
         timestamp ended_at
         string trust_level
-        string state "ACTIVE | CLOSED | PENDING_REVIEW | REJECTED"
+        string review_status "NOT_REQUIRED | PENDING | APPROVED | REJECTED"
+        int version "optimistic locking"
     }
     ATTENDANCE_EVENT {
         uuid id PK
         uuid user_id FK
         uuid device_id FK
+        uuid session_id FK
         string type "CHECK_IN | CHECK_OUT | WFH_START | DAY_END | REJECTED_PING"
         timestamp occurred_at "server time"
-        string network "OFFICE | VPN | OTHER"
+        string network "OFFICE_LAN | VPN | OTHER"
         int distance_m "to nearest office, NOT raw coords"
         int accuracy_m
         string trust_level
@@ -472,7 +483,7 @@ The app sends a `PRESENCE` ping when opened and every **5 minutes** while it sta
 | Current state | Ping result | Action |
 |---|---|---|
 | No open office session | INSIDE + credited trust | **Check-in:** open WFO session, event `CHECK_IN` |
-| No open office session | INSIDE + LOW trust | Open session in `PENDING_REVIEW`, raise integrity alert |
+| No open office session | INSIDE + LOW trust | Open session with `review_status = PENDING`, raise integrity alert |
 | Open office session | INSIDE or BOUNDARY | Heartbeat: set `last_verified_at = now` |
 | Open office session | OUTSIDE | **Check-out:** close session at `now`, event `CHECK_OUT` |
 | Any | Explicit `END_DAY` | Close any open session |
@@ -612,8 +623,8 @@ Outliers are computed **on demand per team** from `daily_attendance`, with SQL a
 
 - **TLS everywhere** (browsers only expose geolocation on HTTPS or localhost anyway).
 - Nginx serves the SPA and proxies `/api` on the **same origin**, so there is **no CORS surface** in production.
-- Security headers: HSTS, CSP, `X-Content-Type-Options`, `frame-ancestors 'none'`, and a `Referrer-Policy`.
-- **Client IP handling:** only the trusted reverse proxy may set `X-Forwarded-For`. Spring is configured to trust forwarded headers **only from internal proxy addresses**; otherwise an attacker could forge their "office IP".
+- Security headers (bundled nginx): CSP (`'self'` only, `frame-ancestors 'none'`), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (geolocation for this origin only), COOP. HSTS belongs on the TLS terminator in front of it.
+- **Client IP handling:** only the trusted reverse proxy may set `X-Forwarded-For`. Spring is configured to trust forwarded headers **only from internal proxy addresses**, and nginx **overwrites** (never appends) the header with the real peer address. Otherwise an attacker could forge their "office IP". Verified end to end: a forged header is ignored and the ping is flagged `NETWORK_MISMATCH`.
 - All input is validated at the edge (Bean Validation), and all queries are parameterised (JPA).
 
 ### 12.3 Privacy by design
@@ -623,9 +634,9 @@ Outliers are computed **on demand per team** from `daily_attendance`, with SQL a
 | **Data minimisation** | Raw latitude and longitude are used **in memory** to evaluate the geofence and then discarded. We persist only the outcome: inside/outside, which office, distance in metres, accuracy. |
 | **No WFH location** | For WFH we record only "outside all offices", never the home address. |
 | **No background tracking** | Location is read only while the app is open and in use. |
-| **Consent and transparency** | Onboarding explains exactly what is collected. Employees can see every event recorded about them. |
+| **Consent and transparency** | The employee page states what is collected, and a "What the system recorded" log shows every event stored about them (distance only). A formal consent screen is future work. |
 | **Need-to-know access** | Managers see only their team; leadership sees aggregates (§13). |
-| **Retention** | Events are kept 13 months (configurable); daily records are kept for reporting. A scheduled purge is listed as future work. |
+| **Retention** | Intended policy: events 13 months, daily records for reporting. The purge job is future work (§19). |
 
 ### 12.4 Demo mode safety
 
@@ -672,14 +683,16 @@ The base path is `/api/v1`. All endpoints except login require a JWT. The full c
 | POST | `/auth/login` | public | Email/password → access token plus refresh cookie |
 | POST | `/auth/refresh` | cookie | Rotate refresh token, issue new access token |
 | POST | `/auth/logout` | any | Revoke refresh token |
-| GET | `/me` | any | Profile, role, team, device status |
-| POST | `/devices` | any | Register this browser's public key |
+| GET | `/me` | any | Profile, role, team, home office, managed teams |
+| POST | `/devices` | any | Register this browser's public key (idempotent) |
+| GET | `/devices/me` | any | My devices and their status |
 | GET | `/teams/{id}/devices/pending` | MANAGER | Devices awaiting approval |
 | POST | `/devices/{id}/approve` · `/reject` | MANAGER | Decide on a device (audited) |
 | POST | `/attendance/challenge` | any | Get a single-use nonce |
 | POST | `/attendance/ping` | any | Signed `PRESENCE` / `START_WFH` / `END_DAY` |
 | GET | `/attendance/me/today` | any | Today's status, session, trust level |
 | GET | `/attendance/me/history?from&to` | any | Daily records and personal stats |
+| GET | `/attendance/me/events` | any | Transparency log: what was recorded about my pings (no coordinates) |
 | GET | `/offices` | any | Office names and geofences (for UI hints only; the server still decides) |
 | GET | `/teams/{id}/summary?date` | MANAGER | Today's board: WFO, WFH, absent, late, pending counts |
 | GET | `/teams/{id}/members?from&to` | MANAGER | Per-member stats table |
@@ -692,6 +705,8 @@ The base path is `/api/v1`. All endpoints except login require a JWT. The full c
 | GET | `/analytics/org/trend?weeks=12` | LEADERSHIP | Weekly trend |
 | GET | `/analytics/org/teams` | LEADERSHIP | Team comparison (WFO %, compliance, outlier count) |
 | GET | `/analytics/org/offices` | LEADERSHIP | Office utilisation against capacity |
+| GET | `/demo/scenarios` | any (demo profile only) | Simulator scenarios; the endpoint does not exist outside demo mode |
+| POST | `/demo/reset-my-day` | any (demo profile only) | Clear the caller's attendance for today |
 
 **Errors** always use `application/problem+json`:
 
@@ -733,11 +748,11 @@ Assume **100,000 employees**, 60% in-office on a given day, with the app open ab
 ## 16. Observability and operations
 
 - **Health:** Spring Boot Actuator `/actuator/health` (liveness and readiness) for container orchestration.
-- **Metrics:** Micrometer counters for `pings.accepted`, `pings.rejected{reason}`, `integrity.alerts.raised`, plus HTTP latency. A sudden spike in `rejected{INVALID_SIGNATURE}` is itself a security signal.
-- **Logs:** structured, with a per-request correlation ID (MDC). **No coordinates or tokens in logs.**
+- **Metrics:** Micrometer counters `hybridtrack.pings.accepted{outcome,trust}`, `hybridtrack.pings.rejected{reason}` and `hybridtrack.integrity.alerts.raised{signal}`, plus HTTP latency. A sudden spike in `rejected{INVALID_SIGNATURE}` is itself a security signal. Actuator is not proxied by nginx, so it stays internal.
+- **Logs:** every line carries a per-request correlation ID (`RequestIdFilter`, MDC, echoed as `X-Request-Id`). **No coordinates or tokens in logs.**
 - **Configuration:** 12-factor; every environment-specific value comes from env vars (see `.env.example`).
 - **Local run:** `docker compose up`. The demo profile seeds data so the dashboards are populated immediately.
-- **CI:** GitHub Actions runs `mvn verify` (unit plus Testcontainers integration tests) and the frontend type-check and build on every push and PR.
+- **CI:** GitHub Actions runs `mvn verify` (unit plus Testcontainers integration tests), the frontend lint, type-check and build, and both Docker image builds on every push and PR.
 
 ---
 
@@ -747,7 +762,7 @@ Assume **100,000 employees**, 60% in-office on a given day, with the app open ab
 |---|---|---|
 | **Domain unit tests** (most tests) | `GeoFence` (distances, hysteresis edges), `TrustEvaluator` (every row of §10.4, parameterised), `DailyStatusCalculator` (precedence, lateness across time zones), each outlier rule, `SignatureVerifier` (valid, tampered, wrong key), `IpRangeMatcher` | JUnit 5, AssertJ; fixed `Clock` |
 | **Integration tests** | Signed ping end-to-end; **replayed nonce rejected**; **unsigned ping rejected**; spoofed GPS from a non-office IP becomes LOW plus an alert; manager **cannot** read another team (403); employee **cannot** call manager APIs (403) | Spring Boot Test, **Testcontainers (real PostgreSQL)**, MockMvc |
-| **Frontend** | Type-check and production build in CI; manual scenario run with the simulator | `tsc`, Vite |
+| **Frontend** | Lint, type-check and production build in CI; every simulator scenario run end to end with real WebCrypto signatures, and each dashboard checked in headless Chrome | `tsc`, oxlint, Vite |
 
 The domain/service split exists so that **every business rule can be tested in milliseconds without Spring or a database**.
 
@@ -755,7 +770,7 @@ The domain/service split exists so that **every business rule can be tested in m
 
 ## 18. Decision log: trade-offs at a glance
 
-Fuller rationale for the key decisions is in `docs/adr/`.
+Short decision records for the key choices are in [`docs/adr/`](adr/README.md).
 
 | # | Decision | Chosen | Main alternative | Why | Cost we accept |
 |---|---|---|---|---|---|
@@ -774,6 +789,9 @@ Fuller rationale for the key decisions is in `docs/adr/`.
 | D13 | Schema management | **Flyway** | Hibernate auto-DDL | Reviewable, versioned, production-safe | Migrations are written by hand |
 | D14 | Leadership visibility | **Aggregates only** | Full individual drill-down | Need-to-know privacy; reduces surveillance concerns | Leadership must go through managers for individual cases |
 | D15 | Outlier computation | **On demand per team** | Nightly materialised table | Always fresh, simpler for v1 | Recomputed per request (cheap at team size; cached later) |
+| D16 | Cross-aggregate foreign keys | **Ids, not JPA associations; FKs `DEFERRABLE INITIALLY DEFERRED`** | `@ManyToOne` everywhere | Aggregates stay independent; with batched inserts Hibernate cannot order unrelated tables, so the database checks the keys at commit | Integrity errors surface at commit instead of at the statement |
+| D17 | "Absent" colour | **Neutral grey** | A 4th palette hue (yellow) | Yellow next to orange (WFH) failed the colour-separation check; absence means "no attendance" | One status is shown without a hue (always with a label/legend) |
+| D18 | Automatic pings in demo mode | **Follow the simulator only** | Also ping from real GPS | A reviewer's real location must not interfere with the scenario they try | Demo auto-pings start once a scenario is chosen |
 
 ---
 
