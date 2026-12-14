@@ -130,6 +130,26 @@ class AttendanceFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("Arriving at the office ends a WFH stint and checks in (both credited and review paths)")
+    void arrivingAtOfficeEndsWfh() throws Exception {
+        // Regression: closing WFH and opening an office session in one transaction must not trip the
+        // event -> session FK, whatever order Hibernate batches the inserts in (V4 migration).
+        // Home ~900 m away: outside the geofence, but close enough that no impossible-travel flag is raised.
+        Actor credited = fixtures.newOrg().member();
+        fixtures.ping(credited, "START_WFH", BLR_LAT + 0.008, BLR_LNG, HOME_IP).andExpect(jsonPath("$.outcome").value("WFH_STARTED"));
+        fixtures.ping(credited, "PRESENCE", BLR_LAT, BLR_LNG, BLR_OFFICE_IP)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("CHECKED_IN"))
+                .andExpect(jsonPath("$.todayStatus").value("WFO"));
+
+        Actor flagged = fixtures.newOrg().member();
+        fixtures.ping(flagged, "START_WFH", BLR_LAT + 0.008, BLR_LNG, HOME_IP).andExpect(jsonPath("$.outcome").value("WFH_STARTED"));
+        fixtures.ping(flagged, "PRESENCE", BLR_LAT, BLR_LNG, HOME_IP) // office GPS from home broadband
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("PENDING_REVIEW"));
+    }
+
+    @Test
     @DisplayName("Imprecise GPS is refused as unusable, not flagged as suspicious")
     void impreciseLocationIsRefused() throws Exception {
         Actor member = fixtures.newOrg().member();
