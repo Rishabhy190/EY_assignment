@@ -38,3 +38,21 @@ export const SIGNAL_LABELS: Record<string, string> = {
   SUSPICIOUS_ACCURACY: 'Suspicious accuracy',
   STATIC_COORDINATES: 'Repeated coordinates',
 }
+
+/**
+ * Chart series colours as hex (SVG presentation attributes cannot read CSS variables).
+ * Fixed slot order from the reference palette: the colour follows the status, never its rank.
+ */
+export const SERIES_HEX = {
+  WFO: '#257de0',
+  WFH: '#f47230',
+  PENDING_REVIEW: '#00b894',
+  ABSENT: '#f2a600',
+} as const
+
+export const CHART = {
+  grid: '#e8e8e8',
+  axis: '#6b6b6b',
+  surface: '#ffffff',
+  target: '#3d3d3d',
+} as const
