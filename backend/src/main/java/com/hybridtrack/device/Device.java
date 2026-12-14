@@ -81,6 +81,7 @@ public class Device extends BaseEntity {
 
     public void approve(UUID approverId, Instant at) {
         this.status = DeviceStatus.ACTIVE;
+        this.sharedInstallation = false; // manager has acknowledged the shared installation
         this.decidedBy = approverId;
         this.decidedAt = at;
     }
