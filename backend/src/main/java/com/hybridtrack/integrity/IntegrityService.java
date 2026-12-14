@@ -7,6 +7,7 @@ import com.hybridtrack.integrity.domain.RiskSignal;
 import com.hybridtrack.org.AccessPolicy;
 import com.hybridtrack.org.OrgService;
 import com.hybridtrack.org.User;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
@@ -38,21 +39,24 @@ public class IntegrityService {
     private final AccessPolicy accessPolicy;
     private final AuditService audit;
     private final ApplicationEventPublisher events;
+    private final MeterRegistry meters;
     private final Clock clock;
 
     public IntegrityService(IntegrityAlertRepository alerts, OrgService orgService, AccessPolicy accessPolicy,
-                            AuditService audit, ApplicationEventPublisher events, Clock clock) {
+                            AuditService audit, ApplicationEventPublisher events, MeterRegistry meters, Clock clock) {
         this.alerts = alerts;
         this.orgService = orgService;
         this.accessPolicy = accessPolicy;
         this.audit = audit;
         this.events = events;
+        this.meters = meters;
         this.clock = clock;
     }
 
     @Transactional
     public IntegrityAlert raise(User user, UUID sessionId, UUID eventId, Set<RiskSignal> signals, List<String> reasons) {
         List<String> signalNames = signals.stream().map(Enum::name).sorted().toList();
+        signalNames.forEach(signal -> meters.counter("hybridtrack.integrity.alerts.raised", "signal", signal).increment());
         return alerts.save(new IntegrityAlert(user.getId(), user.getTeamId(), sessionId, eventId, signalNames,
                 reasons, clock.instant()));
     }

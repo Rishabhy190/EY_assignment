@@ -133,6 +133,7 @@ public class AttendanceService {
     private final ObjectMapper objectMapper;
     private final Validator validator;
     private final TransactionTemplate transactions;
+    private final PingMetrics metrics;
     private final Clock clock;
 
     public AttendanceService(PingNonceRepository nonces, AttendanceSessionRepository sessions,
@@ -141,7 +142,7 @@ public class AttendanceService {
                              IntegrityService integrityService, IntegrityProperties integrity,
                              GeofenceProperties geofence, RateLimiter rateLimiter, RateLimitProperties rateLimits,
                              ObjectMapper objectMapper, Validator validator, TransactionTemplate transactions,
-                             Clock clock) {
+                             PingMetrics metrics, Clock clock) {
         this.nonces = nonces;
         this.sessions = sessions;
         this.events = events;
@@ -157,6 +158,7 @@ public class AttendanceService {
         this.objectMapper = objectMapper;
         this.validator = validator;
         this.transactions = transactions;
+        this.metrics = metrics;
         this.clock = clock;
     }
 
@@ -175,6 +177,17 @@ public class AttendanceService {
     // ------------------------------------------------------------------ ping pipeline
 
     public PingResult ping(CurrentUser user, String rawBody, String signature, String clientIp) {
+        try {
+            PingResult result = verifyAndProcess(user, rawBody, signature, clientIp);
+            metrics.accepted(result);
+            return result;
+        } catch (ApiException e) {
+            metrics.rejected(e.code());
+            throw e;
+        }
+    }
+
+    private PingResult verifyAndProcess(CurrentUser user, String rawBody, String signature, String clientIp) {
         rateLimiter.consume("ping:" + user.id(), rateLimits.pingsPerMinute());
         PingRequest request = parseAndValidate(rawBody);
         Device device = deviceService.requireActiveDevice(user.id(), request.deviceId());

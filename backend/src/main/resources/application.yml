@@ -40,6 +40,11 @@ server:
   forward-headers-strategy: native
   shutdown: graceful
 
+logging:
+  pattern:
+    # Every line carries the request's correlation id (RequestIdFilter). Coordinates and tokens are never logged.
+    level: "%5p [%X{requestId:-}]"
+
 management:
   endpoints:
     web:

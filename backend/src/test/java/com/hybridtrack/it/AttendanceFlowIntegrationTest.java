@@ -6,15 +6,18 @@ import static com.hybridtrack.it.TestFixtures.BLR_OFFICE_IP;
 import static com.hybridtrack.it.TestFixtures.HOME_IP;
 import static com.hybridtrack.it.TestFixtures.MOBILE_IP;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hybridtrack.it.TestFixtures.Actor;
 import com.hybridtrack.it.TestFixtures.Org;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** End-to-end attendance flows, including the anti-cheat paths. */
 class AttendanceFlowIntegrationTest extends AbstractIntegrationTest {
@@ -34,16 +37,23 @@ class AttendanceFlowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.outcome").value("PRESENCE_CONFIRMED"));
     }
 
+    @Autowired
+    MeterRegistry meters;
+
     @Test
-    @DisplayName("Replaying a captured ping is rejected (nonce is single-use)")
+    @DisplayName("Replaying a captured ping is rejected (nonce is single-use) and counted as a security metric")
     void replayIsRejected() throws Exception {
+        double replaysBefore = meters.counter("hybridtrack.pings.rejected", "reason", "INVALID_CHALLENGE").count();
         Actor member = fixtures.newOrg().member();
         String body = fixtures.pingBody(member, "PRESENCE", BLR_LAT, BLR_LNG, 15);
         String signature = TestFixtures.sign(member.keys(), body);
         fixtures.sendPing(member, body, signature, BLR_OFFICE_IP).andExpect(status().isOk());
         fixtures.sendPing(member, body, signature, BLR_OFFICE_IP)
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_CHALLENGE"));
+                .andExpect(jsonPath("$.code").value("INVALID_CHALLENGE"))
+                .andExpect(header().exists("X-Request-Id"));
+        assertThat(meters.counter("hybridtrack.pings.rejected", "reason", "INVALID_CHALLENGE").count())
+                .isEqualTo(replaysBefore + 1);
     }
 
     @Test
