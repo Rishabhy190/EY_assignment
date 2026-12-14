@@ -18,11 +18,12 @@
   --color-brand-600: #0f4a96;
   --color-brand-50: #eef5fe;
 
-  /* categorical series: WFO, WFH, pending review, absent */
+  /* categorical series (palette slots 1-3): WFO, WFH, pending review */
   --color-series-1: #257de0;
   --color-series-2: #f47230;
   --color-series-3: #00b894;
-  --color-series-4: #f2a600;
+  /* Absent = no attendance: a neutral, not a 4th hue (yellow failed the normal-vision floor next to orange). */
+  --color-absent: #737373;
 
   /* status */
   --color-good: #0aac23;
