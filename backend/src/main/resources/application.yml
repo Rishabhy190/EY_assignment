@@ -15,8 +15,12 @@ spring:
       ddl-auto: validate            # Flyway owns the schema; Hibernate only validates it
     properties:
       hibernate:
+        # No jdbc.time_zone override: Instant <-> timestamptz is already zone-safe, and the override
+        # would shift LocalTime values (office work_start) by the JVM offset.
         jdbc:
-          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
   flyway:
     enabled: true
   cache:

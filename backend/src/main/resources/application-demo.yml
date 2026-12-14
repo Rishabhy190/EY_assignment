@@ -1,0 +1,5 @@
+# Demo profile: seeds realistic data and enables the location/network simulator.
+# NEVER combine with the prod profile (the application refuses to start if you do).
+hybridtrack:
+  demo:
+    enabled: true
