@@ -1,4 +1,7 @@
-# Local development stack. `docker compose up` starts everything; see README for details.
+# Full stack in one command:  cp .env.example .env && docker compose up --build
+# App: http://localhost:3000 (nginx serves the PWA and proxies /api to the backend).
+# The demo profile seeds a sample organisation and enables the location simulator; it can never be
+# combined with the prod profile (the backend refuses to start).
 services:
   postgres:
     image: postgres:16-alpine
@@ -7,7 +10,7 @@ services:
       POSTGRES_USER: hybridtrack
       POSTGRES_PASSWORD: ${DB_PASSWORD:-hybridtrack}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432" # for local development only; never exposed beyond this machine
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -15,6 +18,30 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-demo}
+      DB_URL: jdbc:postgresql://postgres:5432/hybridtrack
+      DB_USER: hybridtrack
+      DB_PASSWORD: ${DB_PASSWORD:-hybridtrack}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 characters); see .env.example}
+      # Plain http on localhost in this stack; in production TLS terminates in front and this stays true.
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-false}
+    expose:
+      - "8080" # internal only: all traffic goes through nginx
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
 
 volumes:
   pgdata:
