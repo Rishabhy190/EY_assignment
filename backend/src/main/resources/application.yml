@@ -74,6 +74,10 @@ hybridtrack:
     max-travel-speed-kmh: 200
   policy:
     wfo-target-pct: 60                 # e.g. 3 of 5 working days in office
+    working-days: MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY
+  jobs:
+    end-of-day-cron: "0 5 * * * *"     # hourly; each office is finalised once its local day is over
+    catch-up-days: 3                   # re-finalise recent days too (idempotent), covering downtime
   outlier:
     window-days: 30
     late-days: 5
