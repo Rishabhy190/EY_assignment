@@ -75,6 +75,7 @@ hybridtrack:
   policy:
     wfo-target-pct: 60                 # e.g. 3 of 5 working days in office
     working-days: MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY
+    reporting-timezone: Asia/Kolkata   # "today" for organisation-level reports
   jobs:
     end-of-day-cron: "0 5 * * * *"     # hourly; each office is finalised once its local day is over
     catch-up-days: 3                   # re-finalise recent days too (idempotent), covering downtime
@@ -91,5 +92,6 @@ hybridtrack:
     integrity-raised-alerts: 3
     z-score-threshold: -2.0
     min-team-size: 5
+    min-recorded-days: 5             # do not judge people with too little history (e.g. new joiners)
   demo:
     enabled: false
