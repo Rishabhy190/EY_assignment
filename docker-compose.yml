@@ -1,0 +1,20 @@
+# Local development stack. `docker compose up` starts everything; see README for details.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hybridtrack
+      POSTGRES_USER: hybridtrack
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-hybridtrack}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hybridtrack -d hybridtrack"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

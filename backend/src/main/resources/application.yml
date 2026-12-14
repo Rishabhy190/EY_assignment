@@ -1,0 +1,91 @@
+# HybridTrack configuration.
+# Every environment-specific value is read from an environment variable (12-factor).
+# Business thresholds live here (not in code) so that policy changes are config changes.
+
+spring:
+  application:
+    name: hybridtrack
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/hybridtrack}
+    username: ${DB_USER:hybridtrack}
+    password: ${DB_PASSWORD:hybridtrack}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate            # Flyway owns the schema; Hibernate only validates it
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  cache:
+    type: caffeine
+    cache-names: orgOverview,orgTrend,orgTeams,orgOffices
+    caffeine:
+      spec: maximumSize=200,expireAfterWrite=5m
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  port: 8080
+  # Trust X-Forwarded-For ONLY from internal proxy addresses (Tomcat's default list of private ranges).
+  # This is what lets us use the real client IP for the office-network check without allowing spoofing.
+  forward-headers-strategy: native
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+hybridtrack:
+  security:
+    jwt-secret: ${JWT_SECRET:}          # required: at least 32 bytes; app refuses to start otherwise
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+    refresh-cookie-secure: ${REFRESH_COOKIE_SECURE:true}
+    max-failed-logins: 5
+    lockout-duration: 15m
+  rate-limit:
+    logins-per-minute: 10
+    pings-per-minute: 30
+  geofence:
+    exit-buffer-m: 50                  # hysteresis: exit only beyond radius + buffer
+    max-accuracy-m: 100                # GPS fixes worse than this are refused as unusable
+  integrity:
+    nonce-ttl: 60s
+    clock-skew-tolerance: 5m
+    suspicious-accuracy-m: 2
+    static-coordinate-repeats: 3
+    max-travel-speed-kmh: 200
+  policy:
+    wfo-target-pct: 60                 # e.g. 3 of 5 working days in office
+  outlier:
+    window-days: 30
+    late-days: 5
+    late-days-high: 10
+    absent-days: 3
+    absent-days-high: 6
+    low-presence-high-below-pct: 30
+    short-hours: 6.0
+    short-hours-min-days: 5
+    integrity-rejected-alerts: 2
+    integrity-raised-alerts: 3
+    z-score-threshold: -2.0
+    min-team-size: 5
+  demo:
+    enabled: false
