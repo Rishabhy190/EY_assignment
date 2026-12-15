@@ -36,7 +36,9 @@ export function HistoryStats({ history }: { history: History }) {
 type View = 'calendar' | 'table'
 
 /** Calendar of the period, one row per week. Each cell carries its status as a tint + colour bar + tooltip + legend. */
-export function AttendanceCalendar({ history, title = 'Last 30 days' }: { history: History; title?: string }) {
+export function AttendanceCalendar({ history, title = 'Last 30 days', timeZone }: {
+  history: History; title?: string; timeZone?: string
+}) {
   const [view, setView] = useState<View>('calendar')
   const byDate = new Map(history.days.map((d) => [d.date, d]))
   const weeks = buildWeeks(history.from, history.to)
@@ -45,7 +47,7 @@ export function AttendanceCalendar({ history, title = 'Last 30 days' }: { histor
     <Card flush title={title} subtitle={`${formatDay(history.from)} – ${formatDay(history.to)}`}
       action={<Segmented label="View" value={view} onChange={setView}
         options={[{ value: 'calendar', label: 'Calendar' }, { value: 'table', label: 'Table' }]} />}>
-      {view === 'table' ? <DayTable days={history.days} /> : (
+      {view === 'table' ? <DayTable days={history.days} timeZone={timeZone} /> : (
         <div className="p-5">
           <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium text-ink-3">
             {WEEKDAYS.map((d) => <div key={d}>{d}</div>)}
@@ -54,7 +56,7 @@ export function AttendanceCalendar({ history, title = 'Last 30 days' }: { histor
             {weeks.map((week) => (
               <div key={week[0]} className="grid grid-cols-7 gap-1.5">
                 {week.map((date) => <DayCell key={date} date={date} record={byDate.get(date)}
-                  inRange={date >= history.from && date <= history.to} />)}
+                  inRange={date >= history.from && date <= history.to} timeZone={timeZone} />)}
               </div>
             ))}
           </div>
@@ -72,13 +74,13 @@ export function AttendanceCalendar({ history, title = 'Last 30 days' }: { histor
   )
 }
 
-function DayCell({ date, record, inRange }: { date: string; record?: DayRecord; inRange: boolean }) {
+function DayCell({ date, record, inRange, timeZone }: { date: string; record?: DayRecord; inRange: boolean; timeZone?: string }) {
   const day = Number(date.slice(8))
   if (!inRange) return <div className="h-10" />
   const status = record ? dayStatus(record.status) : null
   const tip = record
     ? `${formatDay(date)}: ${status!.label}${record.late ? ' (late)' : ''}`
-      + (record.firstCheckIn ? `, in ${formatTime(record.firstCheckIn)}` : '')
+      + (record.firstCheckIn ? `, in ${formatTime(record.firstCheckIn, timeZone)}` : '')
       + (record.workedMinutes ? `, ${formatMinutes(record.workedMinutes)}` : '')
     : `${formatDay(date)}: no record`
   return (
@@ -95,7 +97,7 @@ function DayCell({ date, record, inRange }: { date: string; record?: DayRecord; 
   )
 }
 
-function DayTable({ days }: { days: DayRecord[] }) {
+function DayTable({ days, timeZone }: { days: DayRecord[]; timeZone?: string }) {
   return (
     <div className={`${TABLE.wrap} max-h-96 overflow-y-auto`}>
       <table className={TABLE.table}>
@@ -108,8 +110,8 @@ function DayTable({ days }: { days: DayRecord[] }) {
             <tr key={d.date} className={TABLE.tr}>
               <td className={`${TABLE.td} whitespace-nowrap`}>{formatDay(d.date)}</td>
               <td className={`${TABLE.td} whitespace-nowrap`}><StatusBadge status={d.status} />{d.late && <span className="ml-2 text-xs text-ink-3">Late</span>}</td>
-              <td className={`${TABLE.tdNum} whitespace-nowrap`}>{formatTime(d.firstCheckIn)}</td>
-              <td className={`${TABLE.tdNum} whitespace-nowrap`}>{formatTime(d.lastCheckOut)}</td>
+              <td className={`${TABLE.tdNum} whitespace-nowrap`}>{formatTime(d.firstCheckIn, timeZone)}</td>
+              <td className={`${TABLE.tdNum} whitespace-nowrap`}>{formatTime(d.lastCheckOut, timeZone)}</td>
               <td className={`${TABLE.tdNum} whitespace-nowrap`}>{formatMinutes(d.workedMinutes)}</td>
             </tr>
           ))}

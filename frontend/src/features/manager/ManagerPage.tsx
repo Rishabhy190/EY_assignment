@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { deviceApi, managerApi, profileApi } from '../../api/endpoints'
 import { EmptyState, ErrorNote, PageHeader, Select, Spinner, Stat, StatGroup } from '../../components/ui'
@@ -15,19 +15,19 @@ import { TodayBoard } from './TodayBoard'
 export function ManagerPage() {
   const me = useQuery({ queryKey: ['me', 'profile'], queryFn: profileApi.me })
   const teams = me.data?.managedTeams ?? []
-  const [teamId, setTeamId] = useState<string>()
-  useEffect(() => {
-    if (!teamId && teams.length) setTeamId(teams[0].id)
-  }, [teamId, teams])
+  const [picked, setPicked] = useState<string>()
+  const teamId = picked ?? teams[0]?.id
 
   if (me.isPending) return <Spinner />
   if (me.isError) return <ErrorNote error={me.error} />
   if (!teams.length) return <><PageHeader title="My team" /><EmptyState>You do not manage a team yet.</EmptyState></>
 
-  return teamId ? <TeamDashboard teamId={teamId} teams={teams} onTeamChange={setTeamId} /> : <PageHeader title="My team" />
+  return teamId ? <TeamDashboard teamId={teamId} teams={teams} onTeamChange={setPicked} timeZone={me.data.homeOffice.timezone} /> : <PageHeader title="My team" />
 }
 
-function TeamDashboard({ teamId, teams, onTeamChange }: { teamId: string; teams: TeamRef[]; onTeamChange: (id: string) => void }) {
+function TeamDashboard({ teamId, teams, onTeamChange, timeZone }: {
+  teamId: string; teams: TeamRef[]; onTeamChange: (id: string) => void; timeZone?: string
+}) {
   const [selected, setSelected] = useState<string | null>(null)
   const summary = useQuery({ queryKey: ['team', teamId, 'summary'], queryFn: () => managerApi.summary(teamId), refetchInterval: 60_000 })
   const alerts = useQuery({ queryKey: ['team', teamId, 'alerts'], queryFn: () => managerApi.alerts(teamId) })
@@ -63,12 +63,12 @@ function TeamDashboard({ teamId, teams, onTeamChange }: { teamId: string; teams:
         )}
 
         <div className="grid items-start gap-6 lg:grid-cols-2">
-          {alerts.data ? <ReviewQueue teamId={teamId} alerts={alerts.data} /> : alerts.isError ? <ErrorNote error={alerts.error} /> : <Spinner />}
-          {devices.data && <DeviceApprovals teamId={teamId} devices={devices.data} />}
+          {alerts.data ? <ReviewQueue teamId={teamId} alerts={alerts.data} timeZone={timeZone} /> : alerts.isError ? <ErrorNote error={alerts.error} /> : <Spinner />}
+          {devices.data && <DeviceApprovals teamId={teamId} devices={devices.data} timeZone={timeZone} />}
         </div>
 
         <div className="grid items-start gap-6 lg:grid-cols-2">
-          {s && <TodayBoard summary={s} onSelect={setSelected} />}
+          {s && <TodayBoard summary={s} onSelect={setSelected} timeZone={timeZone} />}
           {outliers.data && <OutlierList data={outliers.data} onSelect={setSelected} />}
         </div>
 
@@ -76,7 +76,7 @@ function TeamDashboard({ teamId, teams, onTeamChange }: { teamId: string; teams:
 
         {members.data && <MembersTable members={members.data.members} onSelect={setSelected} />}
 
-        {selected && <MemberDrawer teamId={teamId} userId={selected} onClose={() => setSelected(null)} />}
+        {selected && <MemberDrawer teamId={teamId} userId={selected} timeZone={timeZone} onClose={() => setSelected(null)} />}
       </div>
     </>
   )

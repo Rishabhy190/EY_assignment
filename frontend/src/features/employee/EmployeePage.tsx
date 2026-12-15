@@ -19,6 +19,8 @@ export function EmployeePage() {
     queryFn: () => ensureDevice(user!.id),
     enabled: !!user,
     staleTime: Infinity,
+    // Pick up a manager's approval without a reload.
+    refetchInterval: (query) => query.state.data?.device.status === 'PENDING_APPROVAL' ? 30_000 : false,
     retry: false,
   })
   const today = useQuery({ queryKey: ['me', 'today'], queryFn: attendanceApi.today, refetchInterval: 60_000 })
@@ -53,7 +55,7 @@ export function EmployeePage() {
 
         <div className={`min-w-0 space-y-6 ${main}`}>
           {history.data && <HistoryStats history={history.data} />}
-          {history.data && <AttendanceCalendar history={history.data} />}
+          {history.data && <AttendanceCalendar history={history.data} timeZone={today.data?.timezone} />}
           {history.isError && <ErrorNote error={history.error} />}
 
           <Card flush title="What the system recorded" subtitle="Every ping and the decision made about it"

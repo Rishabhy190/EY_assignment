@@ -34,7 +34,7 @@ export function SimulatorPanel({ onReset }: { onReset?: () => void }) {
     <Card
       flush
       title={<span className="flex items-center gap-2">Location simulator <Badge tone="brand">Demo</Badge></span>}
-      subtitle="Each choice sends a real signed ping."
+      subtitle="With automatic check-in on, each choice sends a real signed ping."
       action={<Button variant="secondary" size="sm" onClick={() => reset.mutate()} disabled={reset.isPending}>Reset my day</Button>}
       footer={
         <div className="flex min-h-8 items-center justify-between gap-3">

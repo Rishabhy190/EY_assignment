@@ -30,6 +30,14 @@ export function SimulatorProvider({ children }: { children: ReactNode }) {
   })
   const [active, setActive] = useState<Scenario | null>(null)
 
+  // Drop the scenario on sign-out so a simulated IP never carries over to the next login.
+  // Adjusted during render (not in an effect) so no request goes out with the stale IP.
+  const [seenStatus, setSeenStatus] = useState(status)
+  if (status !== seenStatus) {
+    setSeenStatus(status)
+    if (status !== 'authenticated') setActive(null)
+  }
+
   useEffect(() => {
     setSimulatedIp(active?.clientIp ?? null)
   }, [active])

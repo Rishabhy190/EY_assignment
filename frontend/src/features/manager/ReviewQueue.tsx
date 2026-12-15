@@ -10,7 +10,7 @@ import { formatDateTime } from '../../lib/format'
  * reasons and decides. Approving credits the office day; rejecting discards it. A note is mandatory
  * and the decision is audited.
  */
-export function ReviewQueue({ teamId, alerts }: { teamId: string; alerts: IntegrityAlert[] }) {
+export function ReviewQueue({ teamId, alerts, timeZone }: { teamId: string; alerts: IntegrityAlert[]; timeZone?: string }) {
   const open = alerts.filter((a) => a.status === 'OPEN')
   const recent = alerts.filter((a) => a.status !== 'OPEN').slice(0, 5)
   return (
@@ -23,7 +23,7 @@ export function ReviewQueue({ teamId, alerts }: { teamId: string; alerts: Integr
               <li key={a.id} className="py-2 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium text-ink">{a.userName}</span>
-                  <span className="text-xs text-ink-3">{formatDateTime(a.createdAt)}</span>
+                  <span className="text-xs text-ink-3">{formatDateTime(a.createdAt, timeZone)}</span>
                   <span className="ml-auto">
                     <Badge tone={a.status === 'APPROVED' ? 'good' : 'bad'}>
                       {a.status === 'APPROVED' ? '✓ Approved' : '✕ Rejected'}
@@ -37,13 +37,13 @@ export function ReviewQueue({ teamId, alerts }: { teamId: string; alerts: Integr
         </Disclosure>
       )}>
       {open.length ? (
-        <ul className="divide-y divide-hairline">{open.map((a) => <AlertItem key={a.id} alert={a} teamId={teamId} />)}</ul>
+        <ul className="divide-y divide-hairline">{open.map((a) => <AlertItem key={a.id} alert={a} teamId={teamId} timeZone={timeZone} />)}</ul>
       ) : <EmptyState>No check-ins waiting.</EmptyState>}
     </Card>
   )
 }
 
-function AlertItem({ alert, teamId }: { alert: IntegrityAlert; teamId: string }) {
+function AlertItem({ alert, teamId, timeZone }: { alert: IntegrityAlert; teamId: string; timeZone?: string }) {
   const [note, setNote] = useState('')
   const queryClient = useQueryClient()
   const resolve = useMutation({
@@ -56,7 +56,7 @@ function AlertItem({ alert, teamId }: { alert: IntegrityAlert; teamId: string })
       <div className="flex items-center gap-2.5">
         <Avatar name={alert.userName} size="sm" />
         <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{alert.userName}</p>
-        <span className="shrink-0 text-xs text-ink-3 tabular">{formatDateTime(alert.createdAt)}</span>
+        <span className="shrink-0 text-xs text-ink-3 tabular">{formatDateTime(alert.createdAt, timeZone)}</span>
       </div>
       <div className="mt-2 sm:pl-8.5">
         <SignalChips signals={alert.signals} />

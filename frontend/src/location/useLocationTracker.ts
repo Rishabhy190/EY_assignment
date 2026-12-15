@@ -62,6 +62,7 @@ export function useLocationTracker(identity: DeviceIdentity | undefined): Tracke
       setBusy(false)
       void queryClient.invalidateQueries({ queryKey: ['me', 'today'] })
       void queryClient.invalidateQueries({ queryKey: ['me', 'events'] })
+      void queryClient.invalidateQueries({ queryKey: ['me', 'history'] })
     }
   }, [identity, scenario, queryClient])
 

@@ -7,7 +7,9 @@ import { dayStatus } from '../../lib/status'
 const GROUPS = ['PENDING_REVIEW', 'NOT_CHECKED_IN', 'ABSENT', 'WFH', 'WFO', 'NO_RECORD'] as const
 
 /** Who is where today, grouped by status so a glance answers "who is missing?". */
-export function TodayBoard({ summary, onSelect }: { summary: TeamSummary; onSelect: (userId: string) => void }) {
+export function TodayBoard({ summary, onSelect, timeZone }: {
+  summary: TeamSummary; onSelect: (userId: string) => void; timeZone?: string
+}) {
   const byGroup = new Map<string, MemberToday[]>()
   for (const m of summary.memberStatuses) {
     const key = (GROUPS as readonly string[]).includes(m.status) ? m.status : 'NO_RECORD'
@@ -29,7 +31,7 @@ export function TodayBoard({ summary, onSelect }: { summary: TeamSummary; onSele
                 <span className="tabular">{people.length}</span>
               </h3>
               <ul className="flex flex-wrap gap-1.5">
-                {people.map((m) => <PersonChip key={m.userId} member={m} onSelect={onSelect} />)}
+                {people.map((m) => <PersonChip key={m.userId} member={m} onSelect={onSelect} timeZone={timeZone} />)}
               </ul>
             </section>
           )
@@ -39,8 +41,8 @@ export function TodayBoard({ summary, onSelect }: { summary: TeamSummary; onSele
   )
 }
 
-function PersonChip({ member: m, onSelect }: { member: MemberToday; onSelect: (userId: string) => void }) {
-  const time = m.firstCheckIn ? `${formatTime(m.firstCheckIn)} · ${formatMinutes(m.workedMinutes)}` : null
+function PersonChip({ member: m, onSelect, timeZone }: { member: MemberToday; onSelect: (userId: string) => void; timeZone?: string }) {
+  const time = m.firstCheckIn ? `${formatTime(m.firstCheckIn, timeZone)} · ${formatMinutes(m.workedMinutes)}` : null
   return (
     <li>
       <button type="button" onClick={() => onSelect(m.userId)}

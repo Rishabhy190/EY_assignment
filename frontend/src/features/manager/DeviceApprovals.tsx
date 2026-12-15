@@ -9,7 +9,7 @@ import { formatDateTime } from '../../lib/format'
 const VISIBLE = 4
 
 /** New or shared devices wait here. Approving one revokes the employee's previous device. */
-export function DeviceApprovals({ teamId, devices }: { teamId: string; devices: Device[] }) {
+export function DeviceApprovals({ teamId, devices, timeZone }: { teamId: string; devices: Device[]; timeZone?: string }) {
   const queryClient = useQueryClient()
   const [showAll, setShowAll] = useState(false)
   const visible = showAll ? devices : devices.slice(0, VISIBLE)
@@ -32,7 +32,7 @@ export function DeviceApprovals({ teamId, devices }: { teamId: string; devices: 
                   <span className="text-ink-3"> · {d.label}</span>
                 </p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-3">
-                  <span className="tabular">Registered {formatDateTime(d.createdAt)}</span>
+                  <span className="tabular">Registered {formatDateTime(d.createdAt, timeZone)}</span>
                   {d.sharedInstallation && (
                     <span title="This browser is already registered to another employee">
                       <Badge tone="warn"><span aria-hidden>!</span>Shared browser</Badge>
