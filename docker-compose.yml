@@ -25,7 +25,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-demo}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE-demo}
       DB_URL: jdbc:postgresql://postgres:5432/hybridtrack
       DB_USER: hybridtrack
       DB_PASSWORD: ${DB_PASSWORD:-hybridtrack}
