@@ -158,8 +158,8 @@ sequenceDiagram
     P->>A: POST /attendance/challenge (JWT)
     A->>DB: store nonce (single use, TTL 60s)
     A-->>P: { nonce, expiresAt }
-    Note over P: read GPS (lat, lng, accuracy)<br/>sign canonical payload with<br/>non-extractable ECDSA key
-    P->>A: POST /attendance/ping { action, lat, lng, accuracy, nonce, deviceId, signature }
+    Note over P: read GPS (lat, lng, accuracy)<br/>sign the exact request body bytes<br/>with the non-extractable ECDSA key
+    P->>A: POST /attendance/ping { action, latitude, longitude, accuracyM, nonce, deviceId, clientTimestamp } with X-Device-Signature header
     A->>DB: consume nonce (delete; must affect exactly 1 row)
     A->>A: verify signature with device public key
     A->>A: resolve client IP → OFFICE / VPN / OTHER network
@@ -250,7 +250,7 @@ hybridtrack/
 │   └── adr/                     short Architecture Decision Records
 ├── docker-compose.yml           postgres + backend + frontend (nginx)
 ├── .env.example                 every configurable secret/setting, no real values
-├── .github/workflows/ci.yml     build + test both apps on every push/PR
+├── .github/workflows/ci.yml     build + test both apps on every PR and push to main
 └── README.md                    quick start, demo accounts, screenshots
 ```
 
@@ -298,13 +298,13 @@ backend/src/main/resources/
 ```mermaid
 flowchart TB
     C["Controller<br/>HTTP, DTO validation, no business logic"] --> S["Service<br/>transactions, orchestration, access scoping"]
-    S --> D["domain/<br/>PURE Java: rules and calculations<br/>no Spring, no DB, injected Clock"]
+    S --> D["domain/<br/>PURE Java: rules and calculations<br/>no DB, injected Clock"]
     S --> R["Repository<br/>Spring Data JPA, persistence only"]
 ```
 
 1. **Controllers** translate HTTP into service calls. They never contain business rules and never return JPA entities; they return DTO `record`s.
 2. **Services** own transactions and call `AccessPolicy` before reading any data that belongs to someone else.
-3. **`domain/` classes are pure Java.** Geofence maths, trust evaluation, daily status and outlier rules have no framework dependencies. They are deterministic and unit-tested. **Business rule changes happen here.**
+3. **`domain/` classes are pure Java.** Geofence maths, trust evaluation and daily status have no framework dependencies. The one exception is the outlier rules: each is a `@Component` so that Spring's list injection picks up a new rule, but their logic is still unit-tested without a Spring context. All of them are deterministic. **Business rule changes happen here.**
 4. **Time is injected** (`java.time.Clock`), never `LocalDateTime.now()`. Tests can freeze time, and time-zone bugs stay visible.
 5. **Features talk to each other through services, never through another feature's repository.**
 6. **Thresholds live in `application.yml`** (bound to `@ConfigurationProperties`), not in code. Policy changes are configuration changes.
@@ -324,12 +324,12 @@ frontend/src/
 │   │                 TodayBoard, MembersTable, MemberDrawer
 │   ├── leadership/   LeadershipPage, OrgTrendChart, TeamComparison, OfficeUtilisation
 │   └── simulator/    SimulatorContext + SimulatorPanel (demo-only location/network scenarios)
-├── components/       ui.tsx (Card, StatTile, badges, Button, ...), Layout, AttendanceHistory (calendar + stats)
+├── components/       ui.tsx (Card, StatGroup/Stat, badges, Button, Segmented, Disclosure, Notice, Avatar, TABLE styles), Layout, AttendanceHistory (calendar + stats)
 ├── lib/              status.ts (one source of truth for status labels/colours), format.ts
 └── App.tsx           routes: /login, /me, /team, /organisation
 ```
 
-**UX principle:** each screen answers its main question in the first viewport through KPI tiles ("Today: In office ✓ · Verified HIGH"). Detail comes on drill-down.
+**UX principle:** each screen answers its main question in the first viewport through KPI tiles (e.g. "In the office since 09:41 · Verified"). Detail comes on drill-down.
 
 ---
 
@@ -486,16 +486,17 @@ The app sends a `PRESENCE` ping when opened and every **5 minutes** while it sta
 | No open office session | INSIDE + LOW trust | Open session with `review_status = PENDING`, raise integrity alert |
 | Open office session | INSIDE or BOUNDARY | Heartbeat: set `last_verified_at = now` |
 | Open office session | OUTSIDE | **Check-out:** close session at `now`, event `CHECK_OUT` |
+| Open office session | INSIDE a *different* office | Check-out, then evaluate a check-in at the new office in the same ping (same trust rules, so an implausible jump is flagged) |
 | Any | Explicit `END_DAY` | Close any open session |
 | Open at end of day | (no ping) | End-of-day job closes it at **`last_verified_at`** |
 
-WFH works similarly. The employee taps **Start WFH**, which is allowed only when OUTSIDE every geofence. This opens a WFH session; `END_DAY` closes it. While WFH we store only "outside all offices", never where the employee actually is.
+WFH works similarly. The employee taps **Work from home**, which is allowed only when OUTSIDE every geofence. This opens a WFH session; `END_DAY` closes it. While WFH we store only "outside all offices", never where the employee actually is.
 
 **Trade-off: hours come from *verified* presence.** If an employee checks in at 09:30 and never opens the app again, the day still **counts as WFO** (the policy is about days in office), but verified hours stop at the last ping. This blocks "check in and walk out" without punishing normal use, and the `SHORT_HOURS` outlier rule (§11) surfaces only *persistent* patterns.
 
 ### 9.4 Daily status
 
-Status is computed per user per working day (Mon–Fri) in the **time zone of the user's team office**, by `DailyStatusCalculator`. The first matching rule wins:
+Status is computed per user per working day (Mon–Fri) in the **time zone of the user's home office**, by `DailyStatusCalculator`. The first matching rule wins:
 
 1. **`WFO`:** at least one office session that is credited (trust HIGH or MEDIUM, or LOW and approved by the manager).
 2. **`PENDING_REVIEW`:** office sessions exist, but all of them are awaiting review.
@@ -540,7 +541,7 @@ Status is computed per user per working day (Mon–Fri) in the **time zone of th
 | `NETWORK_MISMATCH` | **Hard** | GPS says inside the office, but the network is not office LAN (and the office requires it); or the network is office LAN but GPS says outside |
 | `VPN_NETWORK` | **Hard** | Request came through a corporate VPN egress range while claiming office presence |
 | `IMPOSSIBLE_TRAVEL` | **Hard** | Implied speed since the previous ping is over 200 km/h |
-| `SHARED_DEVICE` | **Hard** | Installation is bound to another user |
+| `SHARED_DEVICE` | **Hard** | Installation is bound to another user. Enforced at device registration, not evaluated per ping: a browser installation already bound to another user needs manager approval before it can sign pings. |
 | `CLOCK_SKEW` | Soft | Client clock more than 5 minutes from server time |
 | `SUSPICIOUS_ACCURACY` | Soft | Reported accuracy below 2 m. Real phones rarely report this; mock tools often do. |
 | `STATIC_COORDINATES` | Soft | Identical coordinates (to 7 decimal places) in 3 or more consecutive pings |
@@ -559,7 +560,7 @@ Status is computed per user per working day (Mon–Fri) in the **time zone of th
 | INSIDE | OTHER, office requires LAN | yes (`NETWORK_MISMATCH`) | any | **LOW** | Pending review plus alert |
 | INSIDE | VPN | yes | any | **LOW** | Pending review plus alert |
 | OUTSIDE | OFFICE_LAN | yes (`NETWORK_MISMATCH`) | any | **LOW** | Pending review plus alert |
-| INSIDE | any | `IMPOSSIBLE_TRAVEL` / `SHARED_DEVICE` | any | **LOW** | Pending review plus alert |
+| INSIDE | any | `IMPOSSIBLE_TRAVEL` | any | **LOW** | Pending review plus alert |
 | OUTSIDE | OTHER / VPN | n/a | n/a | n/a | Not in office: check-out or WFH as appropriate |
 
 ### 10.5 Manager review workflow
@@ -593,7 +594,7 @@ We deliberately use **transparent rules** over a **rolling 30-day window** (work
 | `INTEGRITY_RISK` | ≥ 2 rejected integrity alerts, or ≥ 3 LOW-trust events | HIGH |
 | `TEAM_DEVIATION` | WFO % z-score against own team ≤ −2 (team of ≥ 5 people) | MEDIUM |
 
-Each rule implements one interface: `Optional<OutlierFlag> evaluate(MemberStats stats, TeamStats team)`. A flag carries `rule`, `severity`, `observedValue`, `threshold` and a readable `reason`, for example *"Late on 7 of the last 22 working days (threshold: 5)"*. **Adding a rule means adding one class.** The detector picks it up through Spring's list injection.
+Each rule implements one interface: `Optional<OutlierFlag> evaluate(MemberStats stats, TeamStats team)`. A flag carries `rule`, `severity`, `observed`, `threshold` and a readable `reason`, for example *"Late on 7 of the last 22 working days (threshold: 5)"*. **Adding a rule means adding one class.** The detector picks it up through Spring's list injection.
 
 ### 11.2 Why a z-score in addition to fixed thresholds
 
@@ -623,7 +624,7 @@ Outliers are computed **on demand per team** from `daily_attendance`, with SQL a
 
 - **TLS everywhere** (browsers only expose geolocation on HTTPS or localhost anyway).
 - Nginx serves the SPA and proxies `/api` on the **same origin**, so there is **no CORS surface** in production.
-- Security headers (bundled nginx): CSP (`'self'` only, `frame-ancestors 'none'`), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (geolocation for this origin only), COOP. HSTS belongs on the TLS terminator in front of it.
+- Security headers (bundled nginx): CSP (scripts, connections and workers `'self'` only; inline styles allowed; `frame-ancestors 'none'`), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (geolocation for this origin only), COOP. HSTS belongs on the TLS terminator in front of it.
 - **Client IP handling:** only the trusted reverse proxy may set `X-Forwarded-For`. Spring is configured to trust forwarded headers **only from internal proxy addresses**, and nginx **overwrites** (never appends) the header with the real peer address. Otherwise an attacker could forge their "office IP". Verified end to end: a forged header is ignored and the ping is flagged `NETWORK_MISMATCH`.
 - All input is validated at the edge (Bean Validation), and all queries are parameterised (JPA).
 
@@ -640,7 +641,7 @@ Outliers are computed **on demand per team** from `daily_attendance`, with SQL a
 
 ### 12.4 Demo mode safety
 
-The simulator overrides location and network so reviewers can test scenarios remotely. It works through an `X-Demo-Client-Ip` header that is honoured **only** when the `demo` Spring profile is active. The application **refuses to start** if `demo` is combined with the `prod` profile, and the UI shows a permanent "DEMO MODE" banner.
+The simulator overrides location and network so reviewers can test scenarios remotely. It works through an `X-Demo-Client-Ip` header that is honoured **only** when the `demo` Spring profile is active. The application **refuses to start** if `demo` is combined with the `prod` profile, and the UI always shows a "Demo mode" indicator in the header (a full-width strip on phones).
 
 ---
 
@@ -670,19 +671,21 @@ public void assertCanViewTeam(CurrentUser viewer, UUID teamId) {
 | `/integrity-alerts/**`, device approvals | ❌ | ✅ own teams only | ❌ |
 | `/analytics/org/**` (aggregates) | ❌ | ❌ | ✅ |
 
+Managers and leadership have no team or line manager in this model, so their own flagged check-ins and new devices have no reviewer in v1; production would route them to the next level (e.g. leadership or an HR admin).
+
 Integration tests prove the negative cases: a manager requesting another team's data gets **403**, and an employee calling manager APIs gets **403**.
 
 ---
 
 ## 14. API overview
 
-The base path is `/api/v1`. All endpoints except login require a JWT. The full contract is in Swagger UI.
+The base path is `/api/v1`. All endpoints require a JWT except `/auth/login`, `/auth/refresh` and `/auth/logout` (which use the refresh cookie), plus the public health check (`/actuator/health`) and Swagger UI / OpenAPI docs. The full contract is in Swagger UI.
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | POST | `/auth/login` | public | Email/password → access token plus refresh cookie |
 | POST | `/auth/refresh` | cookie | Rotate refresh token, issue new access token |
-| POST | `/auth/logout` | any | Revoke refresh token |
+| POST | `/auth/logout` | cookie | Revoke refresh token |
 | GET | `/me` | any | Profile, role, team, home office, managed teams |
 | POST | `/devices` | any | Register this browser's public key (idempotent) |
 | GET | `/devices/me` | any | My devices and their status |
@@ -702,7 +705,7 @@ The base path is `/api/v1`. All endpoints except login require a JWT. The full c
 | GET | `/teams/{id}/integrity-alerts?status=OPEN` | MANAGER | Review queue |
 | POST | `/integrity-alerts/{id}/resolve` | MANAGER | `{ decision: APPROVE \| REJECT, note }` |
 | GET | `/analytics/org/overview?from&to` | LEADERSHIP | KPIs: WFO %, compliance %, absence %, late % |
-| GET | `/analytics/org/trend?weeks=12` | LEADERSHIP | Weekly trend |
+| GET | `/analytics/org/trend?weeks=12` | LEADERSHIP | Weekly trend: `weeks` weekly buckets (clamped to 4–52), the last being the current (partial) week |
 | GET | `/analytics/org/teams` | LEADERSHIP | Team comparison (WFO %, compliance, outlier count) |
 | GET | `/analytics/org/offices` | LEADERSHIP | Office utilisation against capacity |
 | GET | `/demo/scenarios` | any (demo profile only) | Simulator scenarios; the endpoint does not exist outside demo mode |
@@ -728,11 +731,11 @@ Assume **100,000 employees**, 60% in-office on a given day, with the app open ab
 | Technique | Detail |
 |---|---|
 | **Stateless API** | No server sessions; JWT plus database-stored nonces mean any instance can serve any request. Scale horizontally behind a load balancer. |
-| **Cheap heartbeat writes** | A heartbeat is a single `UPDATE … WHERE id = ?` on the session. Events are written only on state changes. |
+| **Cheap heartbeat writes** | A heartbeat writes only the caller's own rows, by primary key: the session `UPDATE` (optimistic locking), the device's last-ping state and that day's `daily_attendance` row. Events are written only on state changes. |
 | **Read model** | Dashboards query `daily_attendance` (one row per user per day), not raw events. |
-| **Indexes** | `daily_attendance (work_date, user_id)` PK; `(user_id, work_date)`; `attendance_session (user_id, work_date)`; `attendance_event (user_id, occurred_at)`; `integrity_alert (status, user_id)`; `app_user (team_id)` |
+| **Indexes** | `daily_attendance` PK `(user_id, work_date)` plus `(work_date)`; `attendance_session (user_id, work_date)`; `attendance_event (user_id, occurred_at)`; `integrity_alert (team_id, status)` and `(user_id, created_at)`; `app_user (team_id)` |
 | **Caching** | Leadership aggregates are cached for 5 minutes (Caffeine). They change slowly and are the most expensive queries. |
-| **Pagination** | Member lists and histories are paginated. |
+| **Bounded lists** | Member lists and histories are bounded by a date window and team size; the event log returns the latest entries. |
 | **Set-based jobs** | The end-of-day job uses set-based `INSERT … ON CONFLICT` per office, not per-user loops. |
 
 ### 15.3 Growth path (not built in v1, designed for)
@@ -742,6 +745,7 @@ Assume **100,000 employees**, 60% in-office on a given day, with the app open ab
 3. **Event volume:** **partition `attendance_event` by month**, which also makes retention purges cheap (drop old partitions).
 4. **Bursty ingestion:** put a queue (Kafka/SQS) between ping intake and session processing.
 5. **Multi-region / multi-tenant:** shard by organisation or region; offices already carry their own time zone.
+6. **Pagination:** page member lists, histories and the event log once teams and date windows grow.
 
 ---
 
@@ -752,7 +756,7 @@ Assume **100,000 employees**, 60% in-office on a given day, with the app open ab
 - **Logs:** every line carries a per-request correlation ID (`RequestIdFilter`, MDC, echoed as `X-Request-Id`). **No coordinates or tokens in logs.**
 - **Configuration:** 12-factor; every environment-specific value comes from env vars (see `.env.example`).
 - **Local run:** `docker compose up`. The demo profile seeds data so the dashboards are populated immediately.
-- **CI:** GitHub Actions runs `mvn verify` (unit plus Testcontainers integration tests), the frontend lint, type-check and build, and both Docker image builds on every push and PR.
+- **CI:** GitHub Actions runs `mvn verify` (unit plus Testcontainers integration tests), the frontend lint, type-check and build, and both Docker image builds on every pull request and every push to main.
 
 ---
 
@@ -760,7 +764,7 @@ Assume **100,000 employees**, 60% in-office on a given day, with the app open ab
 
 | Level | What | Tools |
 |---|---|---|
-| **Domain unit tests** (most tests) | `GeoFence` (distances, hysteresis edges), `TrustEvaluator` (every row of §10.4, parameterised), `DailyStatusCalculator` (precedence, lateness across time zones), each outlier rule, `SignatureVerifier` (valid, tampered, wrong key), `IpRangeMatcher` | JUnit 5, AssertJ; fixed `Clock` |
+| **Domain unit tests** (most tests) | `GeoFence` (distances, hysteresis edges; parameterised), `TrustEvaluator` (every row of §10.4, one test per row), `DailyStatusCalculator` (precedence, lateness across time zones), each outlier rule, `SignatureVerifier` (valid, tampered, wrong key), `IpRangeMatcher` (parameterised) | JUnit 5, AssertJ; fixed `Clock` |
 | **Integration tests** | Signed ping end-to-end; **replayed nonce rejected**; **unsigned ping rejected**; spoofed GPS from a non-office IP becomes LOW plus an alert; manager **cannot** read another team (403); employee **cannot** call manager APIs (403) | Spring Boot Test, **Testcontainers (real PostgreSQL)**, MockMvc |
 | **Frontend** | Lint, type-check and production build in CI; every simulator scenario run end to end with real WebCrypto signatures, and each dashboard checked in headless Chrome | `tsc`, oxlint, Vite |
 
@@ -808,6 +812,7 @@ Short decision records for the key choices are in [`docs/adr/`](adr/README.md).
 | Retention | Policy defined, purge not automated | Monthly partition drop job |
 | Scale-out extras | Single-instance cache and rate limits | Redis, ShedLock, read replica (§15.3) |
 | Accessibility and i18n | Basic responsive design | WCAG 2.1 AA audit; localisation |
+| Reviewer for managers and leaders | Managers and leadership have no team or line manager, so their own flagged check-ins and new devices have no reviewer in v1 | Route them to the next level (e.g. leadership or an HR admin) |
 
 ---
 

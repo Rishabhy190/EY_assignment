@@ -12,7 +12,7 @@ A light CQRS split, with one service owning all writes:
 | Table | Role |
 |---|---|
 | `attendance_event` | Append-only (`@Immutable`) record of every accepted, flagged or rejected attempt |
-| `attendance_session` | Working state of a continuous WFO/WFH stint; a heartbeat is one `UPDATE` by id (optimistic locking) |
+| `attendance_session` | Working state of a continuous WFO/WFH stint; a heartbeat writes only the caller's own rows by primary key (the session `UPDATE` with optimistic locking, the device's last-ping state and that day's `daily_attendance` row); events are written only on state changes |
 | `daily_attendance` | One row per person per day (status, first in, last out, minutes, late), rebuilt by the pure `DailyStatusCalculator` and finalised by the end-of-day job |
 
 Dashboards and outlier detection read only `daily_attendance`. The end-of-day job marks absentees with one

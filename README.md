@@ -28,7 +28,9 @@ docker compose up --build
 | App | **http://localhost:3000** |
 | API reference (Swagger UI) | http://localhost:3000/swagger-ui.html |
 
-The stack runs with the `demo` profile. On first start it seeds a sample organisation with 37 people, 4 teams, 3 offices and 60 days of history. It also enables a **location simulator**, so every scenario can be tried from a laptop. Geolocation and WebCrypto work because `localhost` counts as a secure context.
+The stack runs with the `demo` profile. On first start it seeds a sample organisation with 37 employees in 4 teams (plus 4 managers and a leader), 3 offices and 60 days of history. It also enables a **location simulator**, so every scenario can be tried from a laptop. Geolocation and WebCrypto work because `localhost` counts as a secure context.
+
+Demo data is generated relative to the first start and kept in the `pgdata` volume. To refresh it (e.g. before a demo on a later day), run `docker compose down -v && docker compose up --build`.
 
 ### Demo accounts
 
@@ -88,7 +90,7 @@ The **server decides** presence. The phone only reports what it sees, and every 
 |---|---|
 | Fake-GPS app at home | GPS must agree with the **network the request comes from** (office egress IP ranges) |
 | "Borrow" an office IP through the VPN | VPN ranges never count as office presence (`VPN_NETWORK`) |
-| A colleague checks in for me (buddy punching) | Each browser holds a **non-extractable ECDSA key**. Only one device per person is active, and new or shared devices need manager approval. |
+| A colleague checks in for me (buddy punching) | Each browser holds a **non-extractable ECDSA key**. Only one device per person is active, and new devices need manager approval. A browser installation already bound to another user (a shared device) is caught at registration and also needs approval. |
 | Replaying or editing a captured request | Single-use server nonce with a 60 s TTL, plus a signature over the exact body bytes |
 | Forging `X-Forwarded-For` | nginx overwrites the header, and Spring trusts it only from internal proxies. Verified: a forged header gives `NETWORK_MISMATCH`. |
 | Checking in, then going home | Hours count only up to the **last verified** ping. Leaving the geofence checks you out. |
@@ -108,6 +110,7 @@ The full threat model (T1–T11) and decision table are in [DESIGN §10](docs/DE
   - BCrypt (cost 12).
   - Lockout after 5 failures, plus rate limits per IP and per email.
   - Response time is the same for unknown emails, so attackers can't use it to find accounts.
+  - Trade-off: a locked account (after 5 failures) answers `423`, which reveals that the email exists. The rate limits bound this.
 - **Tokens:**
   - The access JWT lasts 15 minutes and is kept **in memory** only.
   - The refresh token is an HttpOnly, SameSite=Strict cookie. It is stored hashed and rotated on every use. Reusing an old one revokes the whole token family.
@@ -140,12 +143,12 @@ Browser (React PWA) ──► nginx ──/api──► Spring Boot ──► Po
 
 - **Package by feature:**
   - `org`, `office`, `auth`, `device`, `attendance`, `integrity`, `analytics`, `outlier`, `demo`, plus `common`.
-  - Each feature has a **pure-Java `domain/`** (geofence, trust evaluation, daily status, outlier rules) with no Spring and no database. These classes are unit-tested in milliseconds.
+  - Each feature has a **pure-Java `domain/`** (geofence, trust evaluation, daily status, outlier rules) with no database. It is framework-free except for the outlier rules, which are `@Component` beans so Spring's list injection picks up new rules; their logic is still unit-tested without a Spring context. All of these classes are unit-tested in milliseconds.
 - **Three attendance tables:**
   - `attendance_event`: an append-only audit trail.
   - `attendance_session`: cheap heartbeat updates.
   - `daily_attendance`: a read model the dashboards read directly.
-- **Configuration, not code:** policy (60% target, working days, grace period, thresholds) lives in `application.yml`.
+- **Configuration, not code:** policy (60% target, working days, outlier thresholds) lives in `application.yml`. Per-office work start, grace period and radius are reference data seeded by Flyway `V2`.
 
 Full design, diagrams, threat model and the trade-off log are in **[docs/DESIGN.md](docs/DESIGN.md)**. Short decision records are in **[docs/adr/](docs/adr/)**.
 
@@ -160,17 +163,19 @@ docs/      DESIGN.md, adr/, screenshots/
 You need Java 17, Node 22, and Docker for PostgreSQL.
 
 ```bash
+cp .env.example .env   # if you have not already
 docker compose up -d postgres
 cd backend && DB_URL=jdbc:postgresql://localhost:5432/hybridtrack DB_USER=hybridtrack DB_PASSWORD=hybridtrack \
   JWT_SECRET=$(openssl rand -base64 48) REFRESH_COOKIE_SECURE=false \
   ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+# in a second terminal, from the repo root:
 cd frontend && npm install && npm run dev    # http://localhost:5173 (proxies /api to :8080)
 ```
 
 ## Tests
 
 ```bash
-cd backend && ./mvnw verify        # 78 tests: unit + integration against real PostgreSQL (Testcontainers)
+cd backend && ./mvnw verify        # 81 tests: unit + integration against real PostgreSQL (Testcontainers)
 cd frontend && npm run lint && npm run build
 ```
 
@@ -183,7 +188,7 @@ cd frontend && npm run lint && npm run build
   - Device approval.
   - The end-of-day job.
   - Role and team scoping (403s).
-- **CI:** runs all of the above and builds both Docker images on every push and PR (`.github/workflows/ci.yml`).
+- **CI:** runs all of the above and builds both Docker images on every pull request and every push to main (`.github/workflows/ci.yml`).
 
 ## Reviewing the history
 
@@ -203,6 +208,8 @@ The history is in build order. Each commit is one reviewable step with a message
 12. Frontend foundation.
 13. Employee, manager and leadership UIs.
 14. Docker, CI and observability.
+15. UI polish: a small design system (tokens and primitives), redesigned employee, manager and leadership pages and sign-in, refreshed screenshots.
+16. Review fixes: dead-code removal, doc corrections and small bug fixes.
 
 The `fix:` commits record real problems found by running the system end to end, with their root cause. Two examples: an insert-ordering bug when switching from WFH to the office, and a colour pair that failed the colour-blindness check.
 
@@ -219,4 +226,5 @@ These are listed honestly. The next steps are in [DESIGN §19](docs/DESIGN.md).
   - an office admin UI
   - notifications
   - automated data-retention purges
+- **No reviewer for managers and leaders:** they have no team or line manager in this model, so their own flagged check-ins and new devices have no reviewer in v1. Production would route them to the next level (e.g. leadership or an HR admin).
 - **Single-instance:** rate limits, cache and the scheduled job assume one instance. Redis and ShedLock are the documented path to scaling out.
