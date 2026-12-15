@@ -52,16 +52,6 @@ export function Card({ title, subtitle, action, children, footer, flush = false,
   )
 }
 
-/** A small uppercase label for groups inside a card (e.g. "Needs your decision"). */
-export function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="mb-3 flex items-center justify-between gap-3">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">{children}</h3>
-      {action}
-    </div>
-  )
-}
-
 // ------------------------------------------------------------------ numbers at a glance
 
 /** KPI strip: one card, cells divided by hairlines. Pass <Stat> children. */
@@ -91,11 +81,6 @@ export function Stat({ label, value, hint, tone }: {
       {hint && <dd className={`mt-1 text-xs ${toneClass}`}>{hint}</dd>}
     </div>
   )
-}
-
-/** @deprecated standalone tile; prefer <StatGroup><Stat/></StatGroup>. Kept for any one-off use. */
-export function StatTile(props: Parameters<typeof Stat>[0]) {
-  return <div className="overflow-hidden rounded-xl border border-hairline shadow-card"><Stat {...props} /></div>
 }
 
 // ------------------------------------------------------------------ badges

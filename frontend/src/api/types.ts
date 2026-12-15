@@ -34,17 +34,6 @@ export interface Me {
   managedTeams: TeamRef[]
 }
 
-export interface Office {
-  id: string
-  name: string
-  latitude: number
-  longitude: number
-  radiusM: number
-  timezone: string
-  workStart: string
-  capacity: number
-}
-
 export interface Device {
   id: string
   userId: string

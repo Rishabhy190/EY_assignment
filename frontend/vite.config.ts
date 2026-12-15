@@ -17,13 +17,12 @@ export default defineConfig({
         short_name: 'HybridTrack',
         description: 'WFH/WFO attendance with automatic office check-in',
         theme_color: '#1757ac',
-        background_color: '#f9f9f9',
+        background_color: '#f7f8fa',
         display: 'standalone',
         start_url: '/',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

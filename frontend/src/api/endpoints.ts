@@ -1,7 +1,7 @@
 // One function per backend endpoint, grouped by feature.
 import { api } from './client'
 import type {
-  AttendanceEvent, Device, History, IntegrityAlert, Me, Office, OfficeUtilisation, OrgOverview, PingResult,
+  AttendanceEvent, Device, History, IntegrityAlert, Me, OfficeUtilisation, OrgOverview, PingResult,
   Scenario, TeamComparison, TeamMembers, TeamOutliers, TeamSummary, Today, TokenResponse, TrendPoint,
   WeeklyTrendPoint,
 } from './types'
@@ -14,13 +14,11 @@ export const authApi = {
 
 export const profileApi = {
   me: () => api<Me>('/me'),
-  offices: () => api<Office[]>('/offices'),
 }
 
 export const deviceApi = {
   register: (publicKey: string, installationId: string, label: string) =>
     api<Device>('/devices', { method: 'POST', json: { publicKey, installationId, label } }),
-  mine: () => api<Device[]>('/devices/me'),
   pendingForTeam: (teamId: string) => api<Device[]>(`/teams/${teamId}/devices/pending`),
   approve: (id: string, note?: string) => api<Device>(`/devices/${id}/approve`, { method: 'POST', json: { note } }),
   reject: (id: string, note?: string) => api<Device>(`/devices/${id}/reject`, { method: 'POST', json: { note } }),
