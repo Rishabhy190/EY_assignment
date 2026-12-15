@@ -83,6 +83,30 @@ class OutlierDetectorTest {
     }
 
     @Test
+    void absencesAtTheThresholdAreFlaggedMedium() {
+        int absent = PROPS.absentDays();
+        MemberStats absentee = new MemberStats(UUID.randomUUID(), "Absent Anil", 20, 17 - absent, 3, absent, 0,
+                (17L - absent) * 510, 17 - absent, 0, 0);
+        assertThat(detector.detect(teamWith(absentee))).singleElement()
+                .satisfies(o -> assertThat(o.flags()).anySatisfy(f -> {
+                    assertThat(f.rule()).isEqualTo("FREQUENT_ABSENCE");
+                    assertThat(f.severity()).isEqualTo(Severity.MEDIUM);
+                }));
+    }
+
+    @Test
+    void absencesAtTheHighThresholdAreFlaggedHigh() {
+        int absent = PROPS.absentDaysHigh();
+        MemberStats absentee = new MemberStats(UUID.randomUUID(), "Absent Asha", 20, 20 - absent, 0, absent, 0,
+                (20L - absent) * 510, 20 - absent, 0, 0);
+        assertThat(detector.detect(teamWith(absentee))).singleElement()
+                .satisfies(o -> assertThat(o.flags()).anySatisfy(f -> {
+                    assertThat(f.rule()).isEqualTo("FREQUENT_ABSENCE");
+                    assertThat(f.severity()).isEqualTo(Severity.HIGH);
+                }));
+    }
+
+    @Test
     void newJoinersWithLittleHistoryAreNotJudged() {
         MemberStats newbie = new MemberStats(UUID.randomUUID(), "New Nisha", 3, 0, 0, 3, 0, 0, 0, 0, 0);
         assertThat(detector.detect(teamWith(newbie))).isEmpty();
