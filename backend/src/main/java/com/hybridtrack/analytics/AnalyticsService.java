@@ -198,7 +198,7 @@ public class AnalyticsService {
     public List<WeeklyTrendPoint> orgTrend(int weeks) {
         int span = Math.min(Math.max(weeks, 4), 52);
         LocalDate to = completedUntil();
-        LocalDate from = to.minusWeeks(span).with(DayOfWeek.MONDAY);
+        LocalDate from = to.with(DayOfWeek.MONDAY).minusWeeks(span - 1L);
         Map<LocalDate, int[]> byWeek = new TreeMap<>();
         for (DateStatusRow row : stats.weeklyStatusCounts(from, to)) {
             int[] c = byWeek.computeIfAbsent(row.getDay(), d -> new int[4]);
