@@ -5,7 +5,7 @@ export const DAY_STATUS = {
   WFO: { label: 'In office', color: 'var(--color-series-1)', badge: 'bg-blue-50 text-blue-800 ring-blue-200' },
   WFH: { label: 'Working from home', color: 'var(--color-series-2)', badge: 'bg-orange-50 text-orange-800 ring-orange-200' },
   PENDING_REVIEW: { label: 'Pending review', color: 'var(--color-series-3)', badge: 'bg-emerald-50 text-emerald-800 ring-emerald-200' },
-  ABSENT: { label: 'Absent', color: 'var(--color-absent)', badge: 'bg-gray-100 text-gray-800 ring-gray-300' },
+  ABSENT: { label: 'Absent', color: 'var(--color-absent)', badge: 'bg-gray-100 text-gray-700 ring-gray-200' },
   NOT_STARTED: { label: 'Not started', color: '#c2c2c2', badge: 'bg-gray-50 text-gray-700 ring-gray-200' },
   NOT_CHECKED_IN: { label: 'Not checked in', color: '#c2c2c2', badge: 'bg-gray-50 text-gray-700 ring-gray-200' },
   NO_RECORD: { label: 'No record', color: '#c2c2c2', badge: 'bg-gray-50 text-gray-700 ring-gray-200' },
