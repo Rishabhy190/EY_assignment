@@ -249,18 +249,25 @@ public class AttendanceService {
             AttendanceSession session = openOffice.get();
             Office office = officeService.getOffice(session.getOfficeId());
             LocationAssessment relative = officeService.assessAgainst(office, ctx.point());
-            if (relative.zone() == Zone.OUTSIDE) {
-                session.close(ctx.now());
-                saveEvent(ctx, EventType.CHECK_OUT, session, office, relative.distanceM(), null, Set.of(), "left geofence");
+            if (relative.zone() != Zone.OUTSIDE) {
+                session.heartbeat(ctx.now()); // INSIDE or BOUNDARY: hysteresis keeps the session open
+                boolean pending = session.getReviewStatus() == ReviewStatus.PENDING;
+                return new Step(pending ? PingOutcome.PENDING_REVIEW : PingOutcome.PRESENCE_CONFIRMED,
+                        pending ? "Presence recorded at " + office.getName() + "; your check-in is awaiting manager review."
+                                : "Presence confirmed at " + office.getName() + ".",
+                        session.getTrustLevel(), Set.of(), office.getName(), relative.distanceM());
+            }
+            session.close(ctx.now());
+            saveEvent(ctx, EventType.CHECK_OUT, session, office, relative.distanceM(), null, Set.of(), "left geofence");
+            if (ctx.nearest().zone() != Zone.INSIDE) {
                 return new Step(PingOutcome.CHECKED_OUT, "You left " + office.getName() + ". Checked out.",
                         null, Set.of(), office.getName(), relative.distanceM());
             }
-            session.heartbeat(ctx.now()); // INSIDE or BOUNDARY: hysteresis keeps the session open
-            boolean pending = session.getReviewStatus() == ReviewStatus.PENDING;
-            return new Step(pending ? PingOutcome.PENDING_REVIEW : PingOutcome.PRESENCE_CONFIRMED,
-                    pending ? "Presence recorded at " + office.getName() + "; your check-in is awaiting manager review."
-                            : "Presence confirmed at " + office.getName() + ".",
-                    session.getTrustLevel(), Set.of(), office.getName(), relative.distanceM());
+            // Now inside a different office: fall through and evaluate a check-in there in the same ping,
+            // with the same trust rules (a physically impossible jump is flagged, not silently credited).
+            // Flush the close first: Hibernate flushes inserts before updates, and uq_session_one_open
+            // allows only one open WFO session per user.
+            sessions.flush();
         }
 
         boolean gpsInside = ctx.nearest().zone() == Zone.INSIDE;

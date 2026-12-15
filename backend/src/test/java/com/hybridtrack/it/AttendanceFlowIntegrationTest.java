@@ -140,6 +140,20 @@ class AttendanceFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("Pinging from another office checks out of the first and evaluates a check-in there (teleport is flagged)")
+    void movingToAnotherOfficeIsEvaluatedInTheSamePing() throws Exception {
+        Actor member = fixtures.newOrg().member();
+        fixtures.ping(member, "PRESENCE", BLR_LAT, BLR_LNG, BLR_OFFICE_IP).andExpect(jsonPath("$.outcome").value("CHECKED_IN"));
+        // Gurugram office (V2 reference data) on its own Wi-Fi seconds later: ~1,700 km away.
+        fixtures.ping(member, "PRESENCE", 28.4949, 77.0887, "203.0.113.70")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("PENDING_REVIEW"))
+                .andExpect(jsonPath("$.officeName").value("Gurugram - Cyber City"))
+                .andExpect(jsonPath("$.signals[0]").value("IMPOSSIBLE_TRAVEL"))
+                .andExpect(jsonPath("$.todayStatus").value("WFO")); // the Bengaluru stint stays credited
+    }
+
+    @Test
     @DisplayName("Arriving at the office ends a WFH stint and checks in (both credited and review paths)")
     void arrivingAtOfficeEndsWfh() throws Exception {
         // Regression: closing WFH and opening an office session in one transaction must not trip the
