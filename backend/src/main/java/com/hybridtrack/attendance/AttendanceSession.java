@@ -101,10 +101,6 @@ public class AttendanceSession extends BaseEntity {
         closeAtLastVerified();
     }
 
-    public boolean isOpen() {
-        return endedAt == null;
-    }
-
     public SessionFacts toFacts() {
         return new SessionFacts(mode, reviewStatus, startedAt, lastVerifiedAt, endedAt, officeId);
     }

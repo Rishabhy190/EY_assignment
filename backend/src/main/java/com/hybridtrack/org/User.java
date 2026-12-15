@@ -80,10 +80,6 @@ public class User extends BaseEntity {
         lockedUntil = null;
     }
 
-    public void assignTeam(UUID teamId) {
-        this.teamId = teamId;
-    }
-
     public String getEmail() {
         return email;
     }

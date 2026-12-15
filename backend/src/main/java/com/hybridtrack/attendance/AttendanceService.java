@@ -354,9 +354,6 @@ public class AttendanceService {
         if (PlausibilityChecks.isSuspiciouslyAccurate(request.accuracyM(), integrity.suspiciousAccuracyM())) {
             signals.add(RiskSignal.SUSPICIOUS_ACCURACY);
         }
-        if (device.isSharedInstallation()) {
-            signals.add(RiskSignal.SHARED_DEVICE);
-        }
         if (device.getLastPingAt() != null && device.getLastPingOfficeId() != null && device.getLastPingDistanceM() != null) {
             Office reference = officeService.getOffice(device.getLastPingOfficeId());
             double currentDistance = GeoFence.distanceMeters(point, reference.center());

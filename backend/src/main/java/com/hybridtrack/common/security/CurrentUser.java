@@ -21,8 +21,4 @@ public record CurrentUser(UUID id, String email, String name, Role role) {
                 jwt.getClaimAsString(CLAIM_NAME),
                 Role.valueOf(jwt.getClaimAsString(CLAIM_ROLE)));
     }
-
-    public boolean is(Role other) {
-        return role == other;
-    }
 }

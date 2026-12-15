@@ -19,6 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Password login with brute-force protection:
  * per-IP and per-account rate limits, account lockout after repeated failures, a constant-time
  * response for unknown emails, and one generic error message that never reveals which part was wrong.
+ * <p>
+ * Trade-off: unknown emails and wrong passwords return the same 401. A locked account answers 423
+ * so the user knows to wait, which reveals that the email exists after 5 failed attempts.
+ * The per-IP and per-email rate limits bound how far this can be used to enumerate accounts.
  */
 @Service
 public class AuthService {

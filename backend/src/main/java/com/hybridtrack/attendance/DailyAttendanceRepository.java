@@ -15,9 +15,6 @@ public interface DailyAttendanceRepository extends JpaRepository<DailyAttendance
     List<DailyAttendance> findByIdUserIdAndIdWorkDateBetweenOrderByIdWorkDate(UUID userId, LocalDate from,
                                                                               LocalDate to);
 
-    List<DailyAttendance> findByIdUserIdInAndIdWorkDateBetween(Collection<UUID> userIds, LocalDate from,
-                                                               LocalDate to);
-
     List<DailyAttendance> findByIdUserIdInAndIdWorkDate(Collection<UUID> userIds, LocalDate date);
 
     /**

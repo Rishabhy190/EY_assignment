@@ -14,15 +14,6 @@ public record AttendanceTotals(UUID userId, UUID teamId, int recordedDays, int w
         return recordedDays == 0 ? 0 : 100.0 * wfoDays / recordedDays;
     }
 
-    public double absencePct() {
-        return recordedDays == 0 ? 0 : 100.0 * absentDays / recordedDays;
-    }
-
-    public double latePct() {
-        int workedDays = recordedDays - absentDays;
-        return workedDays <= 0 ? 0 : 100.0 * lateDays / workedDays;
-    }
-
     /** Average verified hours on office days; null when there is no data. */
     public Double avgWfoHours() {
         return wfoDaysWithHours == 0 ? null : wfoMinutes / 60.0 / wfoDaysWithHours;

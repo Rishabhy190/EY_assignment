@@ -18,6 +18,4 @@ public interface AttendanceSessionRepository extends JpaRepository<AttendanceSes
 
     List<AttendanceSession> findByUserIdInAndEndedAtIsNullAndWorkDateLessThanEqual(Collection<UUID> userIds,
                                                                                 LocalDate workDate);
-
-    List<AttendanceSession> findByUserIdInAndWorkDate(Collection<UUID> userIds, LocalDate workDate);
 }

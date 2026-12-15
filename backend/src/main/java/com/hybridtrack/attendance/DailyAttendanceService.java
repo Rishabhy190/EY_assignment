@@ -17,9 +17,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Owns the {@code daily_attendance} read model: recomputes a user's day from their sessions.
- * Every write path (pings, manager reviews, end-of-day job, demo seeding) goes through here,
- * so the read model is always consistent with the sessions.
+ * Owns the {@code daily_attendance} read model: recomputes a user's day from their sessions
+ * after pings, manager reviews and end-of-day session closing.
+ * Two bulk paths skip it: {@code EndOfDayJob} inserts ABSENT rows for days with no sessions,
+ * and the demo seeder uses {@code DailyStatusCalculator} directly.
  */
 @Service
 public class DailyAttendanceService {

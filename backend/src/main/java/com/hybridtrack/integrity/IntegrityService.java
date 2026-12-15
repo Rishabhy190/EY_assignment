@@ -57,6 +57,9 @@ public class IntegrityService {
     public IntegrityAlert raise(User user, UUID sessionId, UUID eventId, Set<RiskSignal> signals, List<String> reasons) {
         List<String> signalNames = signals.stream().map(Enum::name).sorted().toList();
         signalNames.forEach(signal -> meters.counter("hybridtrack.integrity.alerts.raised", "signal", signal).increment());
+        // Managers and leadership have no team in this model, so their own flagged check-ins
+        // (and new devices) have no reviewer in v1. Documented limitation: production would route
+        // them to the next level up.
         return alerts.save(new IntegrityAlert(user.getId(), user.getTeamId(), sessionId, eventId, signalNames,
                 reasons, clock.instant()));
     }
