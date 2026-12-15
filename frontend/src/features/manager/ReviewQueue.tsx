@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { managerApi } from '../../api/endpoints'
 import type { IntegrityAlert } from '../../api/types'
-import { Badge, Button, Card, EmptyState, ErrorNote, SignalChips } from '../../components/ui'
+import { Avatar, Badge, Button, Card, Disclosure, EmptyState, ErrorNote, INPUT, SignalChips } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
 
 /**
@@ -14,27 +14,31 @@ export function ReviewQueue({ teamId, alerts }: { teamId: string; alerts: Integr
   const open = alerts.filter((a) => a.status === 'OPEN')
   const recent = alerts.filter((a) => a.status !== 'OPEN').slice(0, 5)
   return (
-    <Card title="Check-ins to review" subtitle="Weak or contradictory evidence of office presence">
-      {open.length ? (
-        <ul className="space-y-3">{open.map((a) => <AlertItem key={a.id} alert={a} teamId={teamId} />)}</ul>
-      ) : <EmptyState>Nothing to review. Every check-in had enough evidence.</EmptyState>}
-      {recent.length > 0 && (
-        <details className="mt-4 text-sm">
-          <summary className="cursor-pointer text-ink-2">Recently decided ({recent.length})</summary>
-          <ul className="mt-2 divide-y divide-hairline">
+    <Card flush title="Check-ins to review" subtitle="Weak or conflicting evidence of office presence"
+      action={open.length > 0 && <Badge tone="warn">{open.length} open</Badge>}
+      footer={recent.length > 0 && (
+        <Disclosure summary={`Recently decided (${recent.length})`}>
+          <ul className="divide-y divide-hairline">
             {recent.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="font-medium">{a.userName}</span>
-                <span className="text-ink-2">{formatDateTime(a.createdAt)}</span>
-                <Badge className={a.status === 'APPROVED' ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-red-50 text-red-800 ring-red-200'}>
-                  {a.status === 'APPROVED' ? '✓ Approved' : '✕ Rejected'}
-                </Badge>
-                {a.resolutionNote && <span className="w-full text-xs text-ink-2">“{a.resolutionNote}” · {a.resolvedByName}</span>}
+              <li key={a.id} className="py-2 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium text-ink">{a.userName}</span>
+                  <span className="text-xs text-ink-3">{formatDateTime(a.createdAt)}</span>
+                  <span className="ml-auto">
+                    <Badge tone={a.status === 'APPROVED' ? 'good' : 'bad'}>
+                      {a.status === 'APPROVED' ? '✓ Approved' : '✕ Rejected'}
+                    </Badge>
+                  </span>
+                </div>
+                {a.resolutionNote && <p className="mt-0.5 text-xs text-ink-3">“{a.resolutionNote}” · {a.resolvedByName}</p>}
               </li>
             ))}
           </ul>
-        </details>
-      )}
+        </Disclosure>
+      )}>
+      {open.length ? (
+        <ul className="divide-y divide-hairline">{open.map((a) => <AlertItem key={a.id} alert={a} teamId={teamId} />)}</ul>
+      ) : <EmptyState>No check-ins waiting.</EmptyState>}
     </Card>
   )
 }
@@ -48,24 +52,28 @@ function AlertItem({ alert, teamId }: { alert: IntegrityAlert; teamId: string })
   })
   const noteMissing = note.trim().length === 0
   return (
-    <li className="rounded-lg border border-hairline p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium">{alert.userName}</p>
-        <span className="text-xs text-ink-2">{formatDateTime(alert.createdAt)}</span>
+    <li className="px-5 py-4">
+      <div className="flex items-center gap-2.5">
+        <Avatar name={alert.userName} size="sm" />
+        <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{alert.userName}</p>
+        <span className="shrink-0 text-xs text-ink-3 tabular">{formatDateTime(alert.createdAt)}</span>
       </div>
-      <div className="mt-1"><SignalChips signals={alert.signals} /></div>
-      <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-ink-2">
-        {alert.reasons.map((r) => <li key={r}>{r}</li>)}
-      </ul>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-2 sm:pl-8.5">
+        <SignalChips signals={alert.signals} />
+        <ul className="mt-1.5 space-y-0.5 text-[13px] text-ink-2">
+          {alert.reasons.map((r) => <li key={r}>{r}</li>)}
+        </ul>
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500}
-          placeholder="Decision note (required), e.g. “confirmed at the morning stand-up”"
+          placeholder="Decision note (required)"
+          title="e.g. “confirmed at the morning stand-up”. Decisions are audited."
           aria-label={`Decision note for ${alert.userName}`}
-          className="min-w-0 flex-1 rounded-lg border border-hairline px-3 py-2 text-sm focus:border-brand focus:outline-none" />
-        <Button onClick={() => resolve.mutate('APPROVE')} disabled={noteMissing || resolve.isPending}>Approve</Button>
-        <Button variant="danger" onClick={() => resolve.mutate('REJECT')} disabled={noteMissing || resolve.isPending}>Reject</Button>
+          className={`${INPUT} mt-3`} />
+        <div className="mt-2 flex justify-end gap-2">
+          <Button size="sm" variant="danger" onClick={() => resolve.mutate('REJECT')} disabled={noteMissing || resolve.isPending}>Reject</Button>
+          <Button size="sm" onClick={() => resolve.mutate('APPROVE')} disabled={noteMissing || resolve.isPending}>Approve</Button>
+        </div>
+        {resolve.isError && <div className="mt-2"><ErrorNote error={resolve.error} /></div>}
       </div>
-      {resolve.isError && <div className="mt-2"><ErrorNote error={resolve.error} /></div>}
     </li>
   )
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { deviceApi, managerApi, profileApi } from '../../api/endpoints'
-import { EmptyState, ErrorNote, PageHeader, Spinner, StatTile } from '../../components/ui'
+import { EmptyState, ErrorNote, PageHeader, Select, Spinner, Stat, StatGroup } from '../../components/ui'
+import type { TeamRef } from '../../api/types'
 import { formatDay } from '../../lib/format'
 import { DeviceApprovals } from './DeviceApprovals'
 import { MemberDrawer } from './MemberDrawer'
@@ -23,21 +24,10 @@ export function ManagerPage() {
   if (me.isError) return <ErrorNote error={me.error} />
   if (!teams.length) return <><PageHeader title="My team" /><EmptyState>You do not manage a team yet.</EmptyState></>
 
-  return (
-    <>
-      <PageHeader title="My team" subtitle="Today at a glance, what needs your decision, and who stands out"
-        action={teams.length > 1 && (
-          <select value={teamId} onChange={(e) => setTeamId(e.target.value)} aria-label="Team"
-            className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm">
-            {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        )} />
-      {teamId && <TeamDashboard teamId={teamId} />}
-    </>
-  )
+  return teamId ? <TeamDashboard teamId={teamId} teams={teams} onTeamChange={setTeamId} /> : <PageHeader title="My team" />
 }
 
-function TeamDashboard({ teamId }: { teamId: string }) {
+function TeamDashboard({ teamId, teams, onTeamChange }: { teamId: string; teams: TeamRef[]; onTeamChange: (id: string) => void }) {
   const [selected, setSelected] = useState<string | null>(null)
   const summary = useQuery({ queryKey: ['team', teamId, 'summary'], queryFn: () => managerApi.summary(teamId), refetchInterval: 60_000 })
   const alerts = useQuery({ queryKey: ['team', teamId, 'alerts'], queryFn: () => managerApi.alerts(teamId) })
@@ -48,39 +38,46 @@ function TeamDashboard({ teamId }: { teamId: string }) {
 
   const s = summary.data
   return (
-    <div className="space-y-6">
-      {summary.isError && <ErrorNote error={summary.error} />}
-      {s && (
-        <div>
-          <p className="mb-2 text-sm text-ink-2">{s.teamName} · {formatDay(s.date)} · {s.members} members</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <StatTile label="In office" value={s.wfo} />
-            <StatTile label="Working from home" value={s.wfh} />
-            <StatTile label="Pending review" value={s.pendingReview} />
-            <StatTile label="Not checked in" value={s.notCheckedIn} hint={s.absent ? `${s.absent} marked absent` : undefined} />
-            <StatTile label="Late today" value={s.late} />
-            <StatTile label="Open reviews" value={s.openIntegrityAlerts}
-              hint={s.openIntegrityAlerts ? '! Needs your decision' : '✓ All clear'} tone={s.openIntegrityAlerts ? 'bad' : 'good'} />
-          </div>
-        </div>
-      )}
+    <>
+      <PageHeader title="My team" subtitle="Today’s status, decisions waiting on you, and who stands out"
+        meta={s ? `${s.teamName} · ${formatDay(s.date)} · ${s.members} members` : undefined}
+        action={teams.length > 1 && (
+          <Select value={teamId} onChange={(e) => onTeamChange(e.target.value)} aria-label="Team">
+            {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </Select>
+        )} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
+      <div className="space-y-6">
+        {summary.isError && <ErrorNote error={summary.error} />}
+        {s && (
+          <StatGroup columns={6}>
+            <Stat label="In office" value={s.wfo} />
+            <Stat label="Working from home" value={s.wfh} />
+            <Stat label="Pending review" value={s.pendingReview} />
+            <Stat label="Not checked in" value={s.notCheckedIn} hint={s.absent ? `${s.absent} marked absent` : undefined} />
+            <Stat label="Late today" value={s.late} />
+            <Stat label="Open reviews" value={s.openIntegrityAlerts}
+              hint={s.openIntegrityAlerts ? '! Needs your decision' : '✓ All clear'}
+              tone={s.openIntegrityAlerts ? 'attention' : 'good'} />
+          </StatGroup>
+        )}
+
+        <div className="grid items-start gap-6 lg:grid-cols-2">
           {alerts.data ? <ReviewQueue teamId={teamId} alerts={alerts.data} /> : alerts.isError ? <ErrorNote error={alerts.error} /> : <Spinner />}
-          {s && <TodayBoard summary={s} onSelect={setSelected} />}
-        </div>
-        <div className="space-y-6">
           {devices.data && <DeviceApprovals teamId={teamId} devices={devices.data} />}
+        </div>
+
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {s && <TodayBoard summary={s} onSelect={setSelected} />}
           {outliers.data && <OutlierList data={outliers.data} onSelect={setSelected} />}
         </div>
+
+        {trend.data && <TeamTrendChart data={trend.data} />}
+
+        {members.data && <MembersTable members={members.data.members} onSelect={setSelected} />}
+
+        {selected && <MemberDrawer teamId={teamId} userId={selected} onClose={() => setSelected(null)} />}
       </div>
-
-      {trend.data && <TeamTrendChart data={trend.data} />}
-
-      {members.data && <MembersTable members={members.data.members} onSelect={setSelected} />}
-
-      {selected && <MemberDrawer teamId={teamId} userId={selected} onClose={() => setSelected(null)} />}
-    </div>
+    </>
   )
 }

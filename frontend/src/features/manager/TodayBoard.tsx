@@ -1,28 +1,55 @@
-import type { TeamSummary } from '../../api/types'
-import { Card, StatusBadge } from '../../components/ui'
+import type { MemberToday, TeamSummary } from '../../api/types'
+import { Avatar, Card } from '../../components/ui'
 import { formatMinutes, formatTime } from '../../lib/format'
+import { dayStatus } from '../../lib/status'
 
-const ORDER: Record<string, number> = { PENDING_REVIEW: 0, NOT_CHECKED_IN: 1, ABSENT: 2, WFH: 3, WFO: 4, NO_RECORD: 5 }
+// Attention-worthy statuses first; anything unexpected falls into the last group.
+const GROUPS = ['PENDING_REVIEW', 'NOT_CHECKED_IN', 'ABSENT', 'WFH', 'WFO', 'NO_RECORD'] as const
 
-/** Who is where today, attention-worthy statuses first. */
+/** Who is where today, grouped by status so a glance answers "who is missing?". */
 export function TodayBoard({ summary, onSelect }: { summary: TeamSummary; onSelect: (userId: string) => void }) {
-  const rows = [...summary.memberStatuses].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9) || a.name.localeCompare(b.name))
+  const byGroup = new Map<string, MemberToday[]>()
+  for (const m of summary.memberStatuses) {
+    const key = (GROUPS as readonly string[]).includes(m.status) ? m.status : 'NO_RECORD'
+    byGroup.set(key, [...(byGroup.get(key) ?? []), m])
+  }
+  const groups = GROUPS.filter((g) => byGroup.has(g))
+
   return (
-    <Card title="Today’s board" subtitle="Live status of each member">
-      <ul className="divide-y divide-hairline">
-        {rows.map((m) => (
-          <li key={m.userId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-            <button type="button" onClick={() => onSelect(m.userId)} className="min-w-32 flex-1 text-left font-medium hover:text-brand">
-              {m.name}
-            </button>
-            <StatusBadge status={m.status} />
-            {m.late && <span className="text-xs font-medium text-red-700">▲ Late</span>}
-            <span className="w-28 text-right text-xs text-ink-2 tabular">
-              {m.firstCheckIn ? `${formatTime(m.firstCheckIn)} · ${formatMinutes(m.workedMinutes)}` : ''}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <Card flush title="Today’s board" subtitle="Live status, grouped">
+      <div className="divide-y divide-hairline">
+        {groups.map((g) => {
+          const s = dayStatus(g)
+          const people = byGroup.get(g)!.sort((a, b) => a.name.localeCompare(b.name))
+          return (
+            <section key={g} aria-label={s.label} className="px-5 py-4">
+              <h3 className="mb-2.5 flex items-center gap-2 text-xs font-medium text-ink-3">
+                <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+                <span className="text-ink-2">{s.label}</span>
+                <span className="tabular">{people.length}</span>
+              </h3>
+              <ul className="flex flex-wrap gap-1.5">
+                {people.map((m) => <PersonChip key={m.userId} member={m} onSelect={onSelect} />)}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
     </Card>
+  )
+}
+
+function PersonChip({ member: m, onSelect }: { member: MemberToday; onSelect: (userId: string) => void }) {
+  const time = m.firstCheckIn ? `${formatTime(m.firstCheckIn)} · ${formatMinutes(m.workedMinutes)}` : null
+  return (
+    <li>
+      <button type="button" onClick={() => onSelect(m.userId)}
+        className="inline-flex items-center gap-2 rounded-full border border-hairline bg-surface py-1 pl-1 pr-3 text-[13px] text-ink transition-colors hover:border-hairline-strong hover:bg-subtle">
+        <Avatar name={m.name} size="sm" />
+        <span className="font-medium">{m.name}</span>
+        {time && <span className="text-xs text-ink-3 tabular">{time}</span>}
+        {m.late && <span className="text-xs font-medium text-red-700">▲ Late</span>}
+      </button>
+    </li>
   )
 }
