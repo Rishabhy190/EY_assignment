@@ -11,57 +11,76 @@ export function TodayCard({ today, tracker, deviceReady }: { today: Today; track
   const session = today.openSession
   const disabled = !deviceReady || tracker.busy
 
+  const headline = session
+    ? `${session.mode === 'WFO' ? 'In the office' : 'Working from home'} since ${formatTime(session.startedAt, tz)}`
+    : today.firstCheckIn ? 'Checked out for now' : 'Not checked in yet'
+
   return (
-    <Card title="Today" subtitle={`${today.homeOfficeName} · office day starts ${today.workStart.slice(0, 5)} (${today.graceMinutes} min grace)`}
-      action={<StatusBadge status={today.status} />}>
-      <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+    <Card footer={(tracker.lastResult || tracker.lastError) ? <LastResult tracker={tracker} /> : undefined}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-ink-3">Today · {today.homeOfficeName}</p>
+          <h2 className="mt-1 text-lg font-semibold tracking-tight text-ink">{headline}</h2>
+          <p className="mt-0.5 text-[13px] text-ink-3">
+            Office day starts {today.workStart.slice(0, 5)} · {today.graceMinutes} min grace
+          </p>
+        </div>
+        <StatusBadge status={today.status} />
+      </div>
+
+      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg bg-subtle px-4 py-3 sm:grid-cols-4">
         <Fact label="First check-in" value={formatTime(today.firstCheckIn, tz)}
-          extra={today.late ? <span className="text-xs font-medium text-red-700">▲ Late</span> : null} />
+          extra={today.late ? <span className="text-xs font-medium text-red-700"><span aria-hidden>▲ </span>Late</span> : null} />
         <Fact label="Time in office" value={formatMinutes(today.workedMinutes)} />
-        <Fact label="Current session" value={session ? `${session.mode === 'WFO' ? 'Office' : 'Home'} since ${formatTime(session.startedAt, tz)}` : 'None'}
-          extra={session?.officeName ? <span className="text-xs text-ink-2">{session.officeName}</span> : null} />
+        <Fact label="Current session" value={session ? (session.mode === 'WFO' ? 'Office' : 'Home') : 'None'}
+          extra={session?.officeName ? <span className="text-xs text-ink-3">{session.officeName}</span> : null} />
         <Fact label="Last verified" value={session ? formatTime(session.lastVerifiedAt, tz) : '—'}
           extra={<TrustBadge level={session?.trustLevel} />} />
       </dl>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Button onClick={() => tracker.run('PRESENCE')} disabled={disabled}>
+      <div className="mt-5 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+        <Button className="col-span-2" onClick={() => tracker.run('PRESENCE')} disabled={disabled}>
           {tracker.busy ? 'Checking…' : 'Check my location'}
         </Button>
-        <Button variant="secondary" onClick={() => tracker.run('START_WFH')} disabled={disabled}>Start working from home</Button>
+        <Button variant="secondary" onClick={() => tracker.run('START_WFH')} disabled={disabled}>Work from home</Button>
         <Button variant="secondary" onClick={() => tracker.run('END_DAY')} disabled={disabled}>End my day</Button>
-        <label className="ml-auto flex items-center gap-2 text-sm text-ink-2">
-          <input type="checkbox" className="h-4 w-4 accent-brand" checked={tracker.autoTracking}
+        <label className="col-span-2 flex cursor-pointer items-center gap-2 pt-1 text-[13px] text-ink-3 hover:text-ink-2 sm:ml-auto sm:pt-0">
+          <input type="checkbox" className="h-3.5 w-3.5 accent-brand" checked={tracker.autoTracking}
             onChange={(e) => tracker.setAutoTracking(e.target.checked)} />
-          Automatic check-in while open
+          Automatic check-in
         </label>
       </div>
-
-      {tracker.lastResult && (
-        <div role="status" className={`mt-4 rounded-lg border px-3 py-2.5 text-sm ${GOOD_OUTCOMES.has(tracker.lastResult.outcome)
-          ? 'border-hairline bg-gray-50' : 'border-yellow-300 bg-yellow-50'}`}>
-          <p className="flex flex-wrap items-center gap-2 font-medium">
-            {tracker.lastResult.message}
-            <TrustBadge level={tracker.lastResult.trustLevel} />
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-2">
-            {tracker.lastResult.officeName && tracker.lastResult.distanceM !== undefined && tracker.lastResult.distanceM !== null
-              && <span>{tracker.lastResult.distanceM.toLocaleString()} m from {tracker.lastResult.officeName}</span>}
-            <SignalChips signals={tracker.lastResult.signals} />
-          </div>
-        </div>
-      )}
-      {tracker.lastError && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{tracker.lastError}</p>}
-      {tracker.lastPingAt && <p className="mt-2 text-xs text-ink-2">Last ping {tracker.lastPingAt.toLocaleTimeString()}</p>}
     </Card>
+  )
+}
+
+/** One quiet line under the card: what the last ping decided. */
+function LastResult({ tracker }: { tracker: TrackerState }) {
+  const r = tracker.lastResult
+  const at = tracker.lastPingAt?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (tracker.lastError) {
+    return <p role="alert" className="font-medium text-red-800"><span aria-hidden>! </span>{tracker.lastError}</p>
+  }
+  if (!r) return null
+  const good = GOOD_OUTCOMES.has(r.outcome)
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${good ? 'bg-green-600' : 'bg-amber-500'}`} />
+      <span className={`font-medium ${good ? 'text-ink' : 'text-amber-900'}`}>{r.message}</span>
+      <TrustBadge level={r.trustLevel} />
+      <SignalChips signals={r.signals} />
+      {r.officeName && r.distanceM !== undefined && r.distanceM !== null
+        && <span>{r.distanceM.toLocaleString()} m from {r.officeName}</span>}
+      {at && <span className="tabular sm:ml-auto">Last ping {at}</span>}
+    </div>
   )
 }
 
 function Fact({ label, value, extra }: { label: string; value: string; extra?: ReactNode }) {
   return (
-    <div>
-      <dt className="text-xs text-ink-2">{label}</dt>
-      <dd className="mt-0.5 font-medium tabular">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs text-ink-3">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium text-ink tabular">{value}</dd>
       {extra && <dd className="mt-1">{extra}</dd>}
     </div>
   )

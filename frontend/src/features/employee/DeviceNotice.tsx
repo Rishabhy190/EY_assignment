@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
+import { Notice } from '../../components/ui'
 import type { DeviceIdentity } from '../../device/deviceKey'
 
 /** Explains why attendance cannot be recorded from this browser, if it cannot. Silent when all is well. */
@@ -16,7 +16,7 @@ export function DeviceNotice({ query }: { query: UseQueryResult<DeviceIdentity> 
       return (
         <Notice tone="warn" title="This device is waiting for your manager’s approval">
           You already have an approved device{device.sharedInstallation ? ', and this browser is also used by another employee' : ''}.
-          To stop attendance being recorded from someone else’s phone, a new device only counts once your manager approves it.
+          Attendance from this one counts once your manager approves it.
         </Notice>
       )
     default:
@@ -26,14 +26,4 @@ export function DeviceNotice({ query }: { query: UseQueryResult<DeviceIdentity> 
         </Notice>
       )
   }
-}
-
-function Notice({ tone, title, children }: { tone: 'warn' | 'error'; title: string; children: ReactNode }) {
-  const style = tone === 'warn' ? 'border-yellow-300 bg-yellow-50 text-yellow-950' : 'border-red-200 bg-red-50 text-red-900'
-  return (
-    <div role="status" className={`rounded-xl border px-4 py-3 text-sm ${style}`}>
-      <p className="font-semibold"><span aria-hidden>{tone === 'warn' ? '⏳ ' : '⚠ '}</span>{title}</p>
-      <p className="mt-1">{children}</p>
-    </div>
-  )
 }

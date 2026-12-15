@@ -3,10 +3,11 @@ import { attendanceApi } from '../../api/endpoints'
 import type { AttendanceEvent, Today } from '../../api/types'
 import { useAuth } from '../../auth/AuthProvider'
 import { AttendanceCalendar, HistoryStats } from '../../components/AttendanceHistory'
-import { Card, EmptyState, ErrorNote, PageHeader, SignalChips, Spinner, TrustBadge } from '../../components/ui'
+import { Card, EmptyState, ErrorNote, PageHeader, SignalChips, Spinner, TABLE, TrustBadge } from '../../components/ui'
 import { ensureDevice } from '../../device/deviceKey'
-import { formatDateTime, humanise } from '../../lib/format'
+import { formatDateTime, formatDay, humanise } from '../../lib/format'
 import { useLocationTracker } from '../../location/useLocationTracker'
+import { useSimulator } from '../simulator/SimulatorContext'
 import { SimulatorPanel } from '../simulator/SimulatorPanel'
 import { DeviceNotice } from './DeviceNotice'
 import { TodayCard } from './TodayCard'
@@ -24,53 +25,73 @@ export function EmployeePage() {
   const history = useQuery({ queryKey: ['me', 'history'], queryFn: attendanceApi.history })
   const events = useQuery({ queryKey: ['me', 'events'], queryFn: attendanceApi.events })
   const tracker = useLocationTracker(device.data)
+  const { demoMode } = useSimulator()
+  const main = demoMode ? 'lg:col-span-2' : 'lg:col-span-3'
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My attendance"
-        subtitle="Check-in and check-out happen automatically while this app is open. Your exact location is never stored." />
+      <PageHeader title="My attendance" meta={today.data ? formatDay(today.data.date) : undefined}
+        subtitle="Check-in happens automatically while this app is open. Your exact location is never stored." />
 
       <DeviceNotice query={device} />
-      {today.isPending ? <Spinner /> : today.isError ? <ErrorNote error={today.error} /> : (
-        <TodayCard today={today.data as Today} tracker={tracker} deviceReady={device.data?.device.status === 'ACTIVE'} />
-      )}
 
-      <SimulatorPanel onReset={tracker.clear} />
+      {/* Phone: Today, simulator, then history. Desktop: history under Today, simulator in a sticky right rail. */}
+      <div className="grid gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
+        <div className={`min-w-0 ${main}`}>
+          {today.isPending ? <Spinner /> : today.isError ? <ErrorNote error={today.error} /> : (
+            <TodayCard today={today.data as Today} tracker={tracker} deviceReady={device.data?.device.status === 'ACTIVE'} />
+          )}
+        </div>
 
-      {history.data && <HistoryStats history={history.data} />}
-      {history.data && <AttendanceCalendar history={history.data} />}
-      {history.isError && <ErrorNote error={history.error} />}
+        {demoMode && (
+          <aside className="min-w-0 lg:col-start-3 lg:row-span-2 lg:row-start-1">
+            <div className="lg:sticky lg:top-20">
+              <SimulatorPanel onReset={tracker.clear} />
+            </div>
+          </aside>
+        )}
 
-      <Card title="What the system recorded"
-        subtitle="Every ping and the decision made about it. Only distance to the office is kept, never coordinates.">
-        {events.data?.length ? <EventsTable events={events.data} timeZone={today.data?.timezone} />
-          : <EmptyState>No pings recorded yet.</EmptyState>}
-      </Card>
+        <div className={`min-w-0 space-y-6 ${main}`}>
+          {history.data && <HistoryStats history={history.data} />}
+          {history.data && <AttendanceCalendar history={history.data} />}
+          {history.isError && <ErrorNote error={history.error} />}
+
+          <Card flush title="What the system recorded" subtitle="Every ping and the decision made about it"
+            action={events.data?.length ? <span className="text-xs text-ink-3 tabular">{events.data.length} {events.data.length === 1 ? 'event' : 'events'}</span> : undefined}>
+            {events.data?.length ? <EventsTable events={events.data} timeZone={today.data?.timezone} />
+              : <EmptyState>No pings recorded yet.</EmptyState>}
+          </Card>
+        </div>
+      </div>
     </div>
   )
 }
 
 function EventsTable({ events, timeZone }: { events: AttendanceEvent[]; timeZone?: string }) {
   return (
-    <div className="max-h-96 overflow-auto">
-      <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-surface text-left text-xs text-ink-2">
-          <tr><th className="py-2 font-medium">When</th><th className="font-medium">Event</th><th className="font-medium">Where</th>
-            <th className="font-medium">Network</th><th className="font-medium">Trust</th></tr>
+    <div className={`${TABLE.wrap} max-h-[26rem] overflow-y-auto`}>
+      <table className={TABLE.table}>
+        <thead className={`${TABLE.thead} sticky top-0 z-10`}>
+          <tr><th className={TABLE.th}>When</th><th className={TABLE.th}>Event</th><th className={TABLE.th}>Where</th>
+            <th className={TABLE.th}>Trust</th></tr>
         </thead>
-        <tbody className="divide-y divide-hairline align-top">
+        <tbody className={TABLE.tbody}>
           {events.map((e, i) => (
-            <tr key={`${e.occurredAt}-${i}`}>
-              <td className="whitespace-nowrap py-2 pr-3 tabular">{formatDateTime(e.occurredAt, timeZone)}</td>
-              <td className="pr-3">
-                {humanise(e.type)}
-                {e.detail && <span className="block text-xs text-ink-2">{humanise(e.detail)}</span>}
+            <tr key={`${e.occurredAt}-${i}`} className={`${TABLE.tr} align-top`}>
+              <td className={`${TABLE.td} whitespace-nowrap text-ink-2 tabular`}>{formatDateTime(e.occurredAt, timeZone)}</td>
+              <td className={`${TABLE.td} whitespace-nowrap`}>
+                <span className="font-medium text-ink">{humanise(e.type)}</span>
+                {e.detail && <span className="block text-xs text-ink-3">{humanise(e.detail)}</span>}
               </td>
-              <td className="pr-3 text-ink-2">
-                {e.officeName ?? '—'}{e.distanceM !== undefined && e.distanceM !== null && ` · ${e.distanceM.toLocaleString()} m`}
+              <td className={`${TABLE.td} whitespace-nowrap`}>
+                <span className="block text-ink-2">
+                  {e.officeName ?? '—'}{e.distanceM !== undefined && e.distanceM !== null && <span className="text-ink-3 tabular"> · {e.distanceM.toLocaleString()} m</span>}
+                </span>
+                {e.network && <span className="block text-xs text-ink-3">{humanise(e.network)}</span>}
               </td>
-              <td className="pr-3 text-ink-2">{e.network ? humanise(e.network) : '—'}</td>
-              <td className="space-y-1"><TrustBadge level={e.trustLevel} /> <SignalChips signals={e.riskSignals} /></td>
+              <td className={TABLE.td}>
+                <div className="flex flex-col items-start gap-1"><TrustBadge level={e.trustLevel} /><SignalChips signals={e.riskSignals} /></div>
+              </td>
             </tr>
           ))}
         </tbody>
